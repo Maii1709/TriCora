@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1041996031591",
+    "project_id": "tricora-2d188",
+    "storage_bucket": "tricora-2d188.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1041996031591:android:b19cd5cba46d90176516c2",
+        "android_client_info": {
+          "package_name": "com.example.tricora"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBAjTwhjDUhGSEmb2CJzgzO4-hoqiP77LI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
