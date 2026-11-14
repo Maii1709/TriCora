@@ -1,12 +1,19 @@
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
-import 'ride_booking_page.dart';
+
 import '../../../core/theme/tricora_theme.dart';
 import '../../auth/presentation/sign_in_page.dart';
 import '../../auth/services/auth_service.dart';
+import '../services/driver_service.dart';
+import '../services/ride_service.dart';
+import 'ride_booking_page.dart';
 
 class PassengerDashboard extends StatelessWidget {
-  const PassengerDashboard({super.key});
+  PassengerDashboard({super.key});
+
+  final DriverService _driverService = DriverService();
+  final RideService _rideService = RideService();
 
   Future<void> _logout(BuildContext context) async {
     final confirmed = await showDialog<bool>(
@@ -47,7 +54,7 @@ class PassengerDashboard extends StatelessWidget {
         ),
         (route) => false,
       );
-    } catch (error) {
+    } catch (_) {
       if (!context.mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
@@ -126,136 +133,22 @@ class PassengerDashboard extends StatelessWidget {
                   color: TriCoraTheme.muted,
                 ),
               ),
-              const SizedBox(height: 22),
-
-              // LOCATION SEARCH
-              TextField(
-                decoration: InputDecoration(
-                  hintText: 'Search your destination',
-                  prefixIcon: const Icon(Icons.search),
-                  filled: true,
-                  fillColor: Colors.white,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide: BorderSide.none,
-                  ),
-                ),
-              ),
 
               const SizedBox(height: 22),
 
-              // MAP PLACEHOLDER
-              Container(
-                height: 250,
-                width: double.infinity,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFE5EAF0),
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                child: Stack(
-                  children: [
-                    const Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.map_outlined,
-                            size: 55,
-                            color: TriCoraTheme.navy,
-                          ),
-                          SizedBox(height: 10),
-                          Text(
-                            'Bongao, Tawi-Tawi',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w800,
-                              color: TriCoraTheme.navy,
-                            ),
-                          ),
-                          SizedBox(height: 5),
-                          Text(
-                            'Google Maps integration coming next',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: TriCoraTheme.muted,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Positioned(
-                      right: 14,
-                      bottom: 14,
-                      child: FloatingActionButton.small(
-                        heroTag: 'my_location',
-                        backgroundColor: Colors.white,
-                        foregroundColor: TriCoraTheme.red,
-                        onPressed: () {},
-                        child: const Icon(Icons.my_location),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: 24),
-
-              // NEARBY DRIVERS
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text(
-                    'Nearby Tricycles',
-                    style: TextStyle(
-                      fontSize: 19,
-                      fontWeight: FontWeight.w800,
-                      color: TriCoraTheme.navy,
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () {},
-                    child: const Text('See all'),
-                  ),
-                ],
-              ),
-
-              const SizedBox(height: 10),
-
-              _buildDriverCard(
-                name: 'Driver Sample 1',
-                vehicle: 'Tricycle • Sample ID: TRI-001',
-                distance: '0.5 km away',
-                rating: '4.9',
-              ),
-
-              _buildDriverCard(
-                name: 'Driver Sample 2',
-                vehicle: 'Tricycle • Sample ID: TRI-002',
-                distance: '0.8 km away',
-                rating: '4.8',
-              ),
-
-              _buildDriverCard(
-                name: 'Driver Sample 3',
-                vehicle: 'Tricycle • Sample ID: TRI-003',
-                distance: '1.2 km away',
-                rating: '4.7',
-              ),
-
-              const SizedBox(height: 24),
-
-              // RESERVATION BUTTON
+              // BOOKING SHORTCUT
               SizedBox(
                 width: double.infinity,
                 height: 54,
                 child: ElevatedButton.icon(
                   onPressed: () {
-                  Navigator.push(
-                   context,
-                    MaterialPageRoute(
-                     builder: (_) => const RideBookingPage(),
-                    ),
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const RideBookingPage(),
+                      ),
                     );
-                    },
+                  },
                   icon: const Icon(Icons.local_taxi),
                   label: const Text('Reserve a Tricycle'),
                   style: ElevatedButton.styleFrom(
@@ -267,6 +160,125 @@ class PassengerDashboard extends StatelessWidget {
                   ),
                 ),
               ),
+
+              const SizedBox(height: 24),
+
+              // MAP PLACEHOLDER
+              Container(
+                height: 220,
+                width: double.infinity,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE5EAF0),
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: const Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      Icons.map_outlined,
+                      size: 55,
+                      color: TriCoraTheme.navy,
+                    ),
+                    SizedBox(height: 10),
+                    Text(
+                      'Bongao, Tawi-Tawi',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: TriCoraTheme.navy,
+                      ),
+                    ),
+                    SizedBox(height: 5),
+                    Text(
+                      'Map integration coming next',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: TriCoraTheme.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              const SizedBox(height: 28),
+
+              // MY RIDE REQUESTS
+              _sectionTitle(
+                'My Ride Requests',
+                'Track your bookings and their latest status.',
+              ),
+              const SizedBox(height: 12),
+
+              _buildMyRides(),
+
+              const SizedBox(height: 28),
+
+              // AVAILABLE DRIVERS
+              _sectionTitle(
+                'Nearby Tricycles',
+                'Approved drivers currently available.',
+              ),
+              const SizedBox(height: 12),
+
+              StreamBuilder<
+                  QuerySnapshot<Map<String, dynamic>>>(
+                stream: _driverService.getAvailableDrivers(),
+                builder: (context, snapshot) {
+                  if (snapshot.hasError) {
+                    return _messageCard(
+                      Icons.error_outline,
+                      'Unable to load available drivers.',
+                    );
+                  }
+
+                  if (snapshot.connectionState ==
+                      ConnectionState.waiting) {
+                    return const Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Center(
+                        child: CircularProgressIndicator(
+                          color: TriCoraTheme.red,
+                        ),
+                      ),
+                    );
+                  }
+
+                  final drivers = snapshot.data?.docs ?? [];
+
+                  if (drivers.isEmpty) {
+                    return _messageCard(
+                      Icons.local_taxi_outlined,
+                      'No available drivers right now. Please check again later.',
+                    );
+                  }
+
+                  return Column(
+                    children: drivers.map((document) {
+                      final driver = document.data();
+
+                      return _buildDriverCard(
+                        name: driver['fullName']?.toString() ??
+                            'Registered Driver',
+                        vehicle: driver['vehicleType']?.toString() ??
+                            'Tricycle',
+                        plate: driver['vehiclePlate']?.toString() ??
+                            'Not provided',
+                      );
+                    }).toList(),
+                  );
+                },
+              ),
+
+              const SizedBox(height: 30),
+
+              const Center(
+                child: Text(
+                  'TriCora • Tawi-Tawi Transportation',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: TriCoraTheme.muted,
+                  ),
+                ),
+              ),
             ],
           ),
         ),
@@ -274,11 +286,288 @@ class PassengerDashboard extends StatelessWidget {
     );
   }
 
+  Widget _buildMyRides() {
+    return StreamBuilder<
+        QuerySnapshot<Map<String, dynamic>>>(
+      stream: _rideService.getPassengerRides(),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return _messageCard(
+            Icons.error_outline,
+            'Unable to load your ride requests. Please check your connection and permissions.',
+          );
+        }
+
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Padding(
+            padding: EdgeInsets.all(20),
+            child: Center(
+              child: CircularProgressIndicator(
+                color: TriCoraTheme.red,
+              ),
+            ),
+          );
+        }
+
+        final rides = snapshot.data?.docs ?? [];
+
+        if (rides.isEmpty) {
+          return _messageCard(
+            Icons.receipt_long_outlined,
+            'You have no ride requests yet. Book a tricycle to get started.',
+          );
+        }
+
+        return Column(
+          children: rides.map((document) {
+            final ride = document.data();
+            final status = ride['status']?.toString() ?? 'pending';
+
+            return _buildRideCard(
+              context: context,
+              rideId: document.id,
+              ride: ride,
+              status: status,
+            );
+          }).toList(),
+        );
+      },
+    );
+  }
+
+  Widget _buildRideCard({
+    required BuildContext context,
+    required String rideId,
+    required Map<String, dynamic> ride,
+    required String status,
+  }) {
+    final Color color = _statusColor(status);
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(15),
+      onTap: () {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => RideStatusPage(rideId: rideId),
+          ),
+        );
+      },
+      child: Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.all(15),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(15),
+          border: Border.all(color: TriCoraTheme.border),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(
+                  Icons.local_taxi,
+                  color: TriCoraTheme.red,
+                  size: 24,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    ride['driverName']?.toString() ?? 'Driver',
+                    style: const TextStyle(
+                      color: TriCoraTheme.navy,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    _statusLabel(status),
+                    style: TextStyle(
+                      color: color,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 10,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const Divider(height: 24),
+            _rideLocation(
+              Icons.my_location,
+              'Pickup',
+              ride['pickupLocation']?.toString() ?? '',
+              Colors.green,
+            ),
+            const SizedBox(height: 10),
+            _rideLocation(
+              Icons.location_on_outlined,
+              'Destination',
+              ride['destination']?.toString() ?? '',
+              TriCoraTheme.red,
+            ),
+            const SizedBox(height: 10),
+            const Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                Text(
+                  'View ride details',
+                  style: TextStyle(
+                    color: TriCoraTheme.red,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12,
+                  ),
+                ),
+                SizedBox(width: 5),
+                Icon(
+                  Icons.arrow_forward,
+                  color: TriCoraTheme.red,
+                  size: 15,
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _rideLocation(
+    IconData icon,
+    String label,
+    String value,
+    Color color,
+  ) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, color: color, size: 18),
+        const SizedBox(width: 9),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                label,
+                style: const TextStyle(
+                  color: TriCoraTheme.muted,
+                  fontSize: 11,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                value.isEmpty ? 'Not provided' : value,
+                style: const TextStyle(
+                  color: TriCoraTheme.navy,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 12,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Color _statusColor(String status) {
+    switch (status) {
+      case 'accepted':
+        return Colors.green;
+      case 'completed':
+        return Colors.blue;
+      case 'declined':
+      case 'cancelled':
+        return Colors.red;
+      default:
+        return Colors.orange;
+    }
+  }
+
+  String _statusLabel(String status) {
+    switch (status) {
+      case 'accepted':
+        return 'ACCEPTED';
+      case 'completed':
+        return 'COMPLETED';
+      case 'declined':
+        return 'DECLINED';
+      case 'cancelled':
+        return 'CANCELLED';
+      default:
+        return 'PENDING';
+    }
+  }
+
+  Widget _sectionTitle(String title, String subtitle) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: const TextStyle(
+            fontSize: 19,
+            fontWeight: FontWeight.w800,
+            color: TriCoraTheme.navy,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          subtitle,
+          style: const TextStyle(
+            fontSize: 12,
+            color: TriCoraTheme.muted,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _messageCard(IconData icon, String message) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(22),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(15),
+        border: Border.all(color: TriCoraTheme.border),
+      ),
+      child: Column(
+        children: [
+          Icon(
+            icon,
+            size: 38,
+            color: TriCoraTheme.muted,
+          ),
+          const SizedBox(height: 10),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: TriCoraTheme.muted,
+              fontSize: 12,
+              height: 1.5,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildDriverCard({
     required String name,
     required String vehicle,
-    required String distance,
-    required String rating,
+    required String plate,
   }) {
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -286,7 +575,7 @@ class PassengerDashboard extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFEAECEF)),
+        border: Border.all(color: TriCoraTheme.border),
       ),
       child: Row(
         children: [
@@ -319,36 +608,39 @@ class PassengerDashboard extends StatelessWidget {
                 Text(
                   vehicle,
                   style: const TextStyle(
+                    fontSize: 12,
+                    color: TriCoraTheme.muted,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Plate: $plate',
+                  style: const TextStyle(
                     fontSize: 11,
                     color: TriCoraTheme.muted,
                   ),
                 ),
                 const SizedBox(height: 5),
-                Text(
-                  distance,
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: Colors.green,
-                    fontWeight: FontWeight.w600,
-                  ),
+                const Row(
+                  children: [
+                    Icon(
+                      Icons.circle,
+                      color: Colors.green,
+                      size: 9,
+                    ),
+                    SizedBox(width: 5),
+                    Text(
+                      'Available',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: Colors.green,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
-          ),
-          Column(
-            children: [
-              const Icon(
-                Icons.star,
-                color: Colors.amber,
-                size: 17,
-              ),
-              Text(
-                rating,
-                style: const TextStyle(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
           ),
         ],
       ),

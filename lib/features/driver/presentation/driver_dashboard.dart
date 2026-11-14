@@ -1,27 +1,26 @@
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/tricora_theme.dart';
+import '../../auth/presentation/sign_in_page.dart';
+import '../../auth/services/auth_service.dart';
+import '../../passenger/services/ride_service.dart';
 import '../services/driver_service.dart';
-
-enum DriverAvailability {
-  available,
-  onTrip,
-  offline,
-}
 
 class DriverDashboard extends StatefulWidget {
   const DriverDashboard({super.key});
 
   @override
-  State<DriverDashboard> createState() =>
-      _DriverDashboardState();
+  State<DriverDashboard> createState() => _DriverDashboardState();
 }
 
 class _DriverDashboardState extends State<DriverDashboard> {
   final DriverService _driverService = DriverService();
+  final RideService _rideService = RideService();
 
   bool _isUpdating = false;
+  final Set<String> _processingRequests = {};
 
   String _availabilityLabel(String status) {
     switch (status) {
@@ -56,14 +55,60 @@ class _DriverDashboardState extends State<DriverDashboard> {
     }
   }
 
-  Future<void> _changeAvailability(
-    String newStatus,
-  ) async {
+  Future<void> _logout() async {
+    final shouldLogout = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Confirm Logout'),
+        content: const Text(
+          'Are you sure you want to log out of your Driver account?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: TriCoraTheme.red,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Logout'),
+          ),
+        ],
+      ),
+    );
+
+    if (shouldLogout != true || !mounted) return;
+
+    try {
+      await AuthService().signOut();
+
+      if (!mounted) return;
+
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(
+          builder: (_) => const SignInPage(),
+        ),
+        (route) => false,
+      );
+    } catch (_) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Unable to log out. Please try again.'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
+  }
+
+  Future<void> _changeAvailability(String newStatus) async {
     if (_isUpdating) return;
 
-    setState(() {
-      _isUpdating = true;
-    });
+    setState(() => _isUpdating = true);
 
     try {
       await _driverService.updateAvailability(newStatus);
@@ -84,13 +129,9 @@ class _DriverDashboardState extends State<DriverDashboard> {
       String message = error.toString();
 
       if (message.contains('must be approved')) {
-        message =
-            'Your driver account is still pending verification.';
+        message = 'Your driver account is still pending verification.';
       } else if (message.contains('not active')) {
         message = 'Your account is not active.';
-      } else if (message.contains('permission-denied')) {
-        message =
-            'You are not authorized to change your availability.';
       } else {
         message = 'Unable to update availability. Please try again.';
       }
@@ -103,9 +144,52 @@ class _DriverDashboardState extends State<DriverDashboard> {
       );
     } finally {
       if (mounted) {
-        setState(() {
-          _isUpdating = false;
-        });
+        setState(() => _isUpdating = false);
+      }
+    }
+  }
+
+  Future<void> _handleRideRequest({
+    required String rideId,
+    required bool accept,
+  }) async {
+    if (_processingRequests.contains(rideId)) return;
+
+    setState(() => _processingRequests.add(rideId));
+
+    try {
+      if (accept) {
+        await _rideService.acceptRideRequest(rideId);
+      } else {
+        await _rideService.declineRideRequest(rideId);
+      }
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            accept
+                ? 'Ride request accepted. You are now on trip.'
+                : 'Ride request declined.',
+          ),
+          backgroundColor: accept ? Colors.green : Colors.orange,
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            error.toString().replaceFirst('Exception: ', ''),
+          ),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _processingRequests.remove(rideId));
       }
     }
   }
@@ -149,17 +233,25 @@ class _DriverDashboardState extends State<DriverDashboard> {
             ),
           ],
         ),
+        actions: [
+          IconButton(
+            onPressed: _logout,
+            tooltip: 'Logout',
+            icon: const Icon(
+              Icons.logout,
+              color: TriCoraTheme.red,
+            ),
+          ),
+          const SizedBox(width: 8),
+        ],
       ),
       body: SafeArea(
         child: StreamBuilder(
           stream: _driverService.getDriverProfile(),
           builder: (context, snapshot) {
-            if (snapshot.hasError) {
-              return _buildErrorState();
-            }
+            if (snapshot.hasError) return _buildErrorState();
 
-            if (snapshot.connectionState ==
-                ConnectionState.waiting) {
+            if (snapshot.connectionState == ConnectionState.waiting) {
               return const Center(
                 child: CircularProgressIndicator(
                   color: TriCoraTheme.red,
@@ -167,8 +259,7 @@ class _DriverDashboardState extends State<DriverDashboard> {
               );
             }
 
-            if (!snapshot.hasData ||
-                !snapshot.data!.exists) {
+            if (!snapshot.hasData || !snapshot.data!.exists) {
               return _buildErrorState();
             }
 
@@ -176,35 +267,26 @@ class _DriverDashboardState extends State<DriverDashboard> {
 
             final String driverName =
                 driverData['fullName'] ?? 'Driver';
-
             final String verificationStatus =
-                driverData['driverVerificationStatus'] ??
-                    'pending';
-
+                driverData['driverVerificationStatus'] ?? 'pending';
             final String availabilityStatus =
                 driverData['availabilityStatus'] ?? 'offline';
-
             final String accountStatus =
                 driverData['accountStatus'] ?? 'unknown';
-
             final String vehicleType =
                 driverData['vehicleType'] ?? 'Not provided';
-
             final String vehiclePlate =
                 driverData['vehiclePlate'] ?? 'Not provided';
 
             final bool isApproved =
                 verificationStatus == 'approved';
-
-            final bool isAccountActive =
-                accountStatus == 'active';
+            final bool isAccountActive = accountStatus == 'active';
 
             return SingleChildScrollView(
               padding: const EdgeInsets.all(20),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // WELCOME SECTION
                   const Text(
                     'DRIVER DASHBOARD',
                     style: TextStyle(
@@ -214,9 +296,7 @@ class _DriverDashboardState extends State<DriverDashboard> {
                       letterSpacing: 1.4,
                     ),
                   ),
-
                   const SizedBox(height: 8),
-
                   Text(
                     'Welcome, $driverName!',
                     style: const TextStyle(
@@ -225,9 +305,7 @@ class _DriverDashboardState extends State<DriverDashboard> {
                       color: TriCoraTheme.navy,
                     ),
                   ),
-
                   const SizedBox(height: 6),
-
                   const Text(
                     'Manage your availability and monitor your trips.',
                     style: TextStyle(
@@ -235,28 +313,18 @@ class _DriverDashboardState extends State<DriverDashboard> {
                       height: 1.5,
                     ),
                   ),
-
                   const SizedBox(height: 24),
 
-                  // VERIFICATION STATUS
-                  _buildVerificationCard(
-                    verificationStatus,
-                  ),
-
+                  _buildVerificationCard(verificationStatus),
                   const SizedBox(height: 20),
 
-                  // AVAILABILITY SECTION
                   _buildSectionTitle(
                     'Driver Availability',
                     'Choose your current status.',
                   ),
-
                   const SizedBox(height: 14),
 
-                  _buildCurrentStatusCard(
-                    availabilityStatus,
-                  ),
-
+                  _buildCurrentStatusCard(availabilityStatus),
                   const SizedBox(height: 14),
 
                   Row(
@@ -268,8 +336,7 @@ class _DriverDashboardState extends State<DriverDashboard> {
                           currentStatus: availabilityStatus,
                           color: Colors.green,
                           icon: Icons.check_circle_outline,
-                          enabled:
-                              isApproved && isAccountActive,
+                          enabled: isApproved && isAccountActive,
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -280,8 +347,7 @@ class _DriverDashboardState extends State<DriverDashboard> {
                           currentStatus: availabilityStatus,
                           color: Colors.orange,
                           icon: Icons.directions_car,
-                          enabled:
-                              isApproved && isAccountActive,
+                          enabled: isApproved && isAccountActive,
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -301,7 +367,7 @@ class _DriverDashboardState extends State<DriverDashboard> {
                   if (!isApproved) ...[
                     const SizedBox(height: 12),
                     const Text(
-                      'Availability can only be set to Available or On Trip after your driver account is approved.',
+                      'You can become available after your driver account is approved.',
                       style: TextStyle(
                         color: Colors.orange,
                         fontSize: 12,
@@ -319,12 +385,10 @@ class _DriverDashboardState extends State<DriverDashboard> {
 
                   const SizedBox(height: 28),
 
-                  // PERFORMANCE SECTION
                   _buildSectionTitle(
                     "Today's Performance",
                     'Your driving activity summary.',
                   ),
-
                   const SizedBox(height: 14),
 
                   Row(
@@ -346,11 +410,9 @@ class _DriverDashboardState extends State<DriverDashboard> {
                       ),
                     ],
                   ),
-
                   const SizedBox(height: 8),
-
                   const Text(
-                    'Trip and earnings statistics will be available once trip management is connected.',
+                    'Trip and earnings statistics will be available once trip tracking is connected.',
                     style: TextStyle(
                       fontSize: 11,
                       color: TriCoraTheme.muted,
@@ -359,24 +421,20 @@ class _DriverDashboardState extends State<DriverDashboard> {
 
                   const SizedBox(height: 28),
 
-                  // PASSENGER REQUESTS
                   _buildSectionTitle(
                     'Passenger Requests',
                     'Review incoming ride requests.',
                   ),
-
                   const SizedBox(height: 14),
 
-                  _emptyRequests(),
+                  _buildPassengerRequests(availabilityStatus),
 
                   const SizedBox(height: 28),
 
-                  // DRIVER PROFILE
                   _buildSectionTitle(
                     'Driver Profile',
                     'Your registered account information.',
                   ),
-
                   const SizedBox(height: 14),
 
                   _buildProfileCard(
@@ -390,7 +448,6 @@ class _DriverDashboardState extends State<DriverDashboard> {
                   ),
 
                   const SizedBox(height: 30),
-
                   Center(
                     child: Text(
                       'TriCora • Tawi-Tawi Transportation',
@@ -405,6 +462,271 @@ class _DriverDashboardState extends State<DriverDashboard> {
             );
           },
         ),
+      ),
+    );
+  }
+
+  Widget _buildPassengerRequests(String availabilityStatus) {
+    return StreamBuilder<
+        QuerySnapshot<Map<String, dynamic>>>(
+      stream: _rideService.getDriverRequests(),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return _requestMessage(
+            'Unable to load passenger requests. Check Firestore permissions.',
+            Icons.error_outline,
+          );
+        }
+
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(
+            child: Padding(
+              padding: EdgeInsets.all(20),
+              child: CircularProgressIndicator(
+                color: TriCoraTheme.red,
+              ),
+            ),
+          );
+        }
+
+        final requests = snapshot.data?.docs ?? [];
+
+        if (requests.isEmpty) {
+          return _requestMessage(
+            'No passenger requests yet. New ride requests will appear here.',
+            Icons.inbox_outlined,
+          );
+        }
+
+        return Column(
+          children: requests.map((document) {
+            final ride = document.data();
+            final rideId = document.id;
+            final isProcessing =
+                _processingRequests.contains(rideId);
+
+            return _requestCard(
+              rideId: rideId,
+              ride: ride,
+              isProcessing: isProcessing,
+              canAccept: availabilityStatus == 'available',
+            );
+          }).toList(),
+        );
+      },
+    );
+  }
+
+  Widget _requestCard({
+    required String rideId,
+    required Map<String, dynamic> ride,
+    required bool isProcessing,
+    required bool canAccept,
+  }) {
+    final passengerName =
+        ride['passengerName']?.toString() ?? 'Passenger';
+    final passengerMobile =
+        ride['passengerMobile']?.toString() ?? 'Not provided';
+    final pickup =
+        ride['pickupLocation']?.toString() ?? 'Not provided';
+    final destination =
+        ride['destination']?.toString() ?? 'Not provided';
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: TriCoraTheme.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const CircleAvatar(
+                backgroundColor: Color(0xFFFFE8E8),
+                child: Icon(
+                  Icons.person_outline,
+                  color: TriCoraTheme.red,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      passengerName,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: TriCoraTheme.navy,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      passengerMobile,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: TriCoraTheme.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.orange.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: const Text(
+                  'PENDING',
+                  style: TextStyle(
+                    color: Colors.orange,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const Divider(height: 26),
+          _requestLocationRow(
+            Icons.my_location,
+            'Pickup',
+            pickup,
+            Colors.green,
+          ),
+          const SizedBox(height: 12),
+          _requestLocationRow(
+            Icons.location_on_outlined,
+            'Destination',
+            destination,
+            TriCoraTheme.red,
+          ),
+          const SizedBox(height: 18),
+          if (isProcessing)
+            const LinearProgressIndicator(
+              color: TriCoraTheme.red,
+            )
+          else
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _handleRideRequest(
+                      rideId: rideId,
+                      accept: false,
+                    ),
+                    icon: const Icon(Icons.close),
+                    label: const Text('Decline'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.red,
+                      side: const BorderSide(color: Colors.red),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: ElevatedButton.icon(
+                    onPressed: canAccept
+                        ? () => _handleRideRequest(
+                              rideId: rideId,
+                              accept: true,
+                            )
+                        : null,
+                    icon: const Icon(Icons.check),
+                    label: const Text('Accept'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.green,
+                      foregroundColor: Colors.white,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          if (!canAccept && !isProcessing) ...[
+            const SizedBox(height: 8),
+            const Text(
+              'Set your availability to Available before accepting a request.',
+              style: TextStyle(
+                color: Colors.orange,
+                fontSize: 11,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _requestLocationRow(
+    IconData icon,
+    String label,
+    String value,
+    Color color,
+  ) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, color: color, size: 20),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                label,
+                style: const TextStyle(
+                  color: TriCoraTheme.muted,
+                  fontSize: 11,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                value,
+                style: const TextStyle(
+                  color: TriCoraTheme.navy,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 13,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _requestMessage(String message, IconData icon) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: TriCoraTheme.border),
+      ),
+      child: Column(
+        children: [
+          Icon(icon, size: 42, color: Colors.grey),
+          const SizedBox(height: 12),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: TriCoraTheme.muted,
+              fontSize: 12,
+              height: 1.5,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -434,15 +756,11 @@ class _DriverDashboardState extends State<DriverDashboard> {
             const Text(
               'Please check your internet connection and Firestore permissions.',
               textAlign: TextAlign.center,
-              style: TextStyle(
-                color: TriCoraTheme.muted,
-              ),
+              style: TextStyle(color: TriCoraTheme.muted),
             ),
             const SizedBox(height: 16),
             ElevatedButton(
-              onPressed: () {
-                setState(() {});
-              },
+              onPressed: () => setState(() {}),
               child: const Text('Retry'),
             ),
           ],
@@ -451,10 +769,7 @@ class _DriverDashboardState extends State<DriverDashboard> {
     );
   }
 
-  Widget _buildSectionTitle(
-    String title,
-    String subtitle,
-  ) {
+  Widget _buildSectionTitle(String title, String subtitle) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -480,7 +795,6 @@ class _DriverDashboardState extends State<DriverDashboard> {
 
   Widget _buildVerificationCard(String status) {
     final bool approved = status == 'approved';
-
     final Color statusColor = approved
         ? Colors.green
         : status == 'rejected'
@@ -553,9 +867,7 @@ class _DriverDashboardState extends State<DriverDashboard> {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: Colors.grey.shade200,
-        ),
+        border: Border.all(color: Colors.grey.shade200),
       ),
       child: Row(
         children: [
@@ -608,9 +920,7 @@ class _DriverDashboardState extends State<DriverDashboard> {
     final bool isSelected = currentStatus == status;
 
     return OutlinedButton(
-      onPressed: !enabled ||
-              _isUpdating ||
-              isSelected
+      onPressed: !enabled || _isUpdating || isSelected
           ? null
           : () => _changeAvailability(status),
       style: OutlinedButton.styleFrom(
@@ -655,18 +965,12 @@ class _DriverDashboardState extends State<DriverDashboard> {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: Colors.grey.shade200,
-        ),
+        border: Border.all(color: Colors.grey.shade200),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(
-            icon,
-            color: TriCoraTheme.red,
-            size: 25,
-          ),
+          Icon(icon, color: TriCoraTheme.red, size: 25),
           const SizedBox(height: 12),
           Text(
             value,
@@ -689,47 +993,6 @@ class _DriverDashboardState extends State<DriverDashboard> {
     );
   }
 
-  Widget _emptyRequests() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: Colors.grey.shade200,
-        ),
-      ),
-      child: const Column(
-        children: [
-          Icon(
-            Icons.inbox_outlined,
-            size: 42,
-            color: Colors.grey,
-          ),
-          SizedBox(height: 12),
-          Text(
-            'No passenger requests yet',
-            style: TextStyle(
-              fontWeight: FontWeight.w700,
-              color: TriCoraTheme.navy,
-            ),
-          ),
-          SizedBox(height: 6),
-          Text(
-            'New ride requests will appear here when the booking system is connected.',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 12,
-              color: TriCoraTheme.muted,
-              height: 1.5,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _buildProfileCard({
     required String driverName,
     required String email,
@@ -738,15 +1001,19 @@ class _DriverDashboardState extends State<DriverDashboard> {
     required String vehiclePlate,
     required String verificationStatus,
   }) {
+    final verificationLabel = verificationStatus == 'approved'
+        ? 'Approved'
+        : verificationStatus == 'rejected'
+            ? 'Rejected'
+            : 'Pending';
+
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: Colors.grey.shade200,
-        ),
+        border: Border.all(color: Colors.grey.shade200),
       ),
       child: Column(
         children: [
@@ -783,19 +1050,7 @@ class _DriverDashboardState extends State<DriverDashboard> {
           _ProfileRow(
             icon: Icons.verified_user_outlined,
             label: 'Verification',
-            value: _availabilityLabel(
-              verificationStatus == 'approved'
-                  ? 'available'
-                  : 'offline',
-            ).replaceFirst(
-              'Available',
-              'Approved',
-            ).replaceFirst(
-              'Offline',
-              verificationStatus == 'rejected'
-                  ? 'Rejected'
-                  : 'Pending',
-            ),
+            value: verificationLabel,
           ),
         ],
       ),

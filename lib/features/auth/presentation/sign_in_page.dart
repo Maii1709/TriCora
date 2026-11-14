@@ -73,7 +73,7 @@ class _SignInPageState extends State<SignInPage> {
         Navigator.pushReplacement(
           context,
           MaterialPageRoute(
-            builder: (context) => const PassengerDashboard(),
+            builder: (context) => PassengerDashboard(),
           ),
         );
       } else if (selectedRole == AccountRole.driver) {
