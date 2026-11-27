@@ -150,7 +150,7 @@ class PassengerDashboard extends StatelessWidget {
                     );
                   },
                   icon: const Icon(Icons.local_taxi),
-                  label: const Text('Reserve a Tricycle'),
+                  label: const Text('Book TriCora!'),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: TriCoraTheme.red,
                     foregroundColor: Colors.white,
@@ -291,12 +291,14 @@ class PassengerDashboard extends StatelessWidget {
         QuerySnapshot<Map<String, dynamic>>>(
       stream: _rideService.getPassengerRides(),
       builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return _messageCard(
-            Icons.error_outline,
-            'Unable to load your ride requests. Please check your connection and permissions.',
-          );
-        }
+      if (snapshot.hasError) {
+  debugPrint('PASSENGER RIDE ERROR: ${snapshot.error}');
+
+  return _messageCard(
+    Icons.error_outline,
+    'Firestore Error: ${snapshot.error}',
+  );
+}
 
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Padding(

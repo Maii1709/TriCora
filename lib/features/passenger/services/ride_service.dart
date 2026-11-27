@@ -42,11 +42,12 @@ class RideService {
     final passengerRef =
         _firestore.collection('users').doc(passengerId);
 
-    final driverRef =
-        _firestore.collection('users').doc(driverId);
-
-    final publicDriverRef =
-        _firestore.collection('driver_public_profiles').doc(driverId);
+    // Read the driver's PUBLIC profile.
+    // Passengers are not allowed to read another driver's
+    // private users/{driverId} document.
+    final publicDriverRef = _firestore
+        .collection('driver_public_profiles')
+        .doc(driverId);
 
     final rideRef = _firestore.collection('rides').doc();
 
@@ -54,43 +55,63 @@ class RideService {
       final passengerSnapshot =
           await transaction.get(passengerRef);
 
-      final driverSnapshot =
-          await transaction.get(driverRef);
-
       final publicDriverSnapshot =
           await transaction.get(publicDriverRef);
 
-      if (!passengerSnapshot.exists ||
-          !driverSnapshot.exists ||
-          !publicDriverSnapshot.exists) {
-        throw Exception('Passenger or driver profile not found.');
+      if (!passengerSnapshot.exists) {
+        throw Exception('Passenger profile not found.');
+      }
+
+      if (!publicDriverSnapshot.exists) {
+        throw Exception('Driver profile not found.');
       }
 
       final passenger = passengerSnapshot.data()!;
-      final driver = driverSnapshot.data()!;
+      final driver = publicDriverSnapshot.data()!;
 
-      if (passenger['role'] != 'passenger') {
-        throw Exception('Only passengers can request rides.');
+      // Validate passenger account.
+      if (passenger['role'] != 'passenger' ||
+          passenger['accountStatus'] != 'active') {
+        throw Exception(
+          'Your passenger account is not active.',
+        );
       }
 
-      if (driver['role'] != 'driver' ||
-          driver['accountStatus'] != 'active' ||
-          driver['driverVerificationStatus'] != 'approved' ||
+      // Validate the driver's public profile.
+      if (driver['verificationStatus'] != 'approved' ||
           driver['availabilityStatus'] != 'available') {
         throw Exception(
           'This driver is no longer available.',
         );
       }
 
+      final driverName =
+          driver['fullName']?.toString() ?? '';
+
+      final vehicleType =
+          driver['vehicleType']?.toString() ?? '';
+
+      final vehiclePlate =
+          driver['vehiclePlate']?.toString() ?? '';
+
+      if (driverName.isEmpty ||
+          vehicleType.isEmpty ||
+          vehiclePlate.isEmpty) {
+        throw Exception(
+          'The selected driver profile is incomplete.',
+        );
+      }
+
+      // Create the ride request.
       transaction.set(rideRef, {
         'rideId': rideRef.id,
         'passengerId': passengerId,
         'passengerName': passenger['fullName'] ?? 'Passenger',
         'passengerMobile': passenger['mobileNumber'] ?? '',
         'driverId': driverId,
-        'driverName': driver['fullName'] ?? 'Driver',
-        'vehicleType': driver['vehicleType'] ?? 'Tricycle',
-        'vehiclePlate': driver['vehiclePlate'] ?? '',
+        'driverName': driverName,
+        'vehicleType': vehicleType,
+        'vehiclePlate': vehiclePlate,
         'pickupLocation': pickupLocation.trim(),
         'destination': destination.trim(),
         'status': 'pending',
@@ -143,8 +164,9 @@ class RideService {
     final driverRef =
         _firestore.collection('users').doc(driverId);
 
-    final publicDriverRef =
-        _firestore.collection('driver_public_profiles').doc(driverId);
+    final publicDriverRef = _firestore
+        .collection('driver_public_profiles')
+        .doc(driverId);
 
     await _firestore.runTransaction((transaction) async {
       final rideSnapshot = await transaction.get(rideRef);
@@ -190,6 +212,71 @@ class RideService {
 
       transaction.update(publicDriverRef, {
         'availabilityStatus': 'on_trip',
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    });
+  }
+
+  // COMPLETE AN ACCEPTED RIDE
+  Future<void> completeRide(String rideId) async {
+    final driverId = _uid;
+
+    final rideRef =
+        _firestore.collection('rides').doc(rideId);
+
+    final driverRef =
+        _firestore.collection('users').doc(driverId);
+
+    final publicDriverRef = _firestore
+        .collection('driver_public_profiles')
+        .doc(driverId);
+
+    await _firestore.runTransaction((transaction) async {
+      final rideSnapshot = await transaction.get(rideRef);
+      final driverSnapshot = await transaction.get(driverRef);
+      final publicDriverSnapshot =
+          await transaction.get(publicDriverRef);
+
+      if (!rideSnapshot.exists ||
+          !driverSnapshot.exists ||
+          !publicDriverSnapshot.exists) {
+        throw Exception(
+          'Ride or driver profile not found.',
+        );
+      }
+
+      final ride = rideSnapshot.data()!;
+      final driver = driverSnapshot.data()!;
+
+      if (ride['driverId'] != driverId ||
+          ride['status'] != 'accepted') {
+        throw Exception(
+          'Only your accepted rides can be completed.',
+        );
+      }
+
+      if (driver['role'] != 'driver' ||
+          driver['accountStatus'] != 'active' ||
+          driver['driverVerificationStatus'] != 'approved' ||
+          driver['availabilityStatus'] != 'on_trip') {
+        throw Exception(
+          'Your driver account is not currently on an active trip.',
+        );
+      }
+
+      transaction.update(rideRef, {
+        'status': 'completed',
+        'completedAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+
+      transaction.update(driverRef, {
+        'availabilityStatus': 'available',
+        'isAvailable': true,
+      });
+
+      transaction.update(publicDriverRef, {
+        'availabilityStatus': 'available',
         'updatedAt': FieldValue.serverTimestamp(),
       });
     });
