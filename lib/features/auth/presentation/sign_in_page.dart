@@ -9,7 +9,7 @@ import '../../driver/presentation/driver_dashboard.dart';
 import '../../terminal/presentation/terminal_dashboard.dart';
 import 'register_page.dart';
 
-enum AccountRole { passenger, driver, terminal }
+enum AccountRole { passenger, driver, admin }
 
 class SignInPage extends StatefulWidget {
   const SignInPage({super.key});
@@ -37,8 +37,8 @@ class _SignInPageState extends State<SignInPage> {
         return 'passenger';
       case AccountRole.driver:
         return 'driver';
-      case AccountRole.terminal:
-        return 'terminal operator';
+      case AccountRole.admin:
+        return 'admin';
     }
   }
 
@@ -48,8 +48,8 @@ class _SignInPageState extends State<SignInPage> {
         return 'passenger';
       case AccountRole.driver:
         return 'driver';
-      case AccountRole.terminal:
-        return 'terminal';
+      case AccountRole.admin:
+        return 'admin';
     }
   }
 
@@ -84,13 +84,15 @@ class _SignInPageState extends State<SignInPage> {
           ),
         );
       } else {
-  Navigator.pushReplacement(
-    context,
-    MaterialPageRoute(
-      builder: (context) => const TerminalDashboard(),
-    ),
-  );
-}
+        // Temporary: the existing Terminal Dashboard
+        // will be renamed to Admin Dashboard in the next step.
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (context) => const AdminDashboard()
+          ),
+        );
+      }
     } on FirebaseAuthException catch (error) {
       if (!mounted) return;
 
@@ -282,9 +284,9 @@ class _SignInPageState extends State<SignInPage> {
                             icon: Icon(Icons.directions_car_outlined),
                           ),
                           ButtonSegment(
-                            value: AccountRole.terminal,
-                            label: Text('Terminal'),
-                            icon: Icon(Icons.grid_view_outlined),
+                            value: AccountRole.admin,
+                            label: Text('Admin'),
+                            icon: Icon(Icons.admin_panel_settings_outlined),
                           ),
                         ],
                         selected: {selectedRole},
@@ -422,25 +424,27 @@ class _SignInPageState extends State<SignInPage> {
 
                     const SizedBox(height: 18),
 
-                    // REGISTRATION
-                    Center(
-                      child: TextButton(
-                        onPressed: isLoading
-                            ? null
-                            : () {
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (context) =>
-                                        const RegisterPage(),
-                                  ),
-                                );
-                              },
-                        child: const Text(
-                          'New to TriCora? Create an account',
+                    // PUBLIC REGISTRATION
+                    // Hidden when Admin is selected.
+                    if (selectedRole != AccountRole.admin)
+                      Center(
+                        child: TextButton(
+                          onPressed: isLoading
+                              ? null
+                              : () {
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (context) =>
+                                          const RegisterPage(),
+                                    ),
+                                  );
+                                },
+                          child: const Text(
+                            'New to TriCora? Create an account',
+                          ),
                         ),
                       ),
-                    ),
                   ],
                 ),
               ),
