@@ -2,11 +2,15 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
+import 'passenger_map_preview.dart';
 import '../../../core/theme/tricora_theme.dart';
 import '../../auth/presentation/sign_in_page.dart';
 import '../../auth/services/auth_service.dart';
+import '../../notifications/presentation/notification_page.dart';
+import '../../notifications/services/notification_service.dart';
 import '../services/driver_service.dart';
 import '../services/ride_service.dart';
+import 'fare_complaint_page.dart';
 import 'ride_booking_page.dart';
 
 class PassengerDashboard extends StatelessWidget {
@@ -14,6 +18,7 @@ class PassengerDashboard extends StatelessWidget {
 
   final DriverService _driverService = DriverService();
   final RideService _rideService = RideService();
+  final NotificationService _notificationService = NotificationService();
 
   Future<void> _logout(BuildContext context) async {
     final confirmed = await showDialog<bool>(
@@ -65,6 +70,65 @@ class PassengerDashboard extends StatelessWidget {
     }
   }
 
+  void _openNotifications(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const NotificationPage(),
+      ),
+    );
+  }
+
+  Widget _notificationButton(BuildContext context) {
+    return StreamBuilder<int>(
+      stream: _notificationService.getUnreadCount(),
+      builder: (context, snapshot) {
+        final unreadCount = snapshot.data ?? 0;
+
+        return IconButton(
+          tooltip: 'Notifications',
+          onPressed: () => _openNotifications(context),
+          icon: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              const Icon(
+                Icons.notifications_none,
+                color: TriCoraTheme.navy,
+                size: 27,
+              ),
+              if (unreadCount > 0)
+                Positioned(
+                  right: -7,
+                  top: -6,
+                  child: Container(
+                    padding: const EdgeInsets.all(4),
+                    constraints: const BoxConstraints(
+                      minWidth: 17,
+                      minHeight: 17,
+                    ),
+                    decoration: const BoxDecoration(
+                      color: TriCoraTheme.red,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Center(
+                      child: Text(
+                        unreadCount > 99 ? '99+' : '$unreadCount',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 9,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -93,14 +157,7 @@ class PassengerDashboard extends StatelessWidget {
           ),
         ),
         actions: [
-          IconButton(
-            tooltip: 'Notifications',
-            onPressed: () {},
-            icon: const Icon(
-              Icons.notifications_none,
-              color: TriCoraTheme.navy,
-            ),
-          ),
+          _notificationButton(context),
           IconButton(
             tooltip: 'Log out',
             onPressed: () => _logout(context),
@@ -163,41 +220,8 @@ class PassengerDashboard extends StatelessWidget {
 
               const SizedBox(height: 24),
 
-              // MAP PLACEHOLDER
-              Container(
-                height: 220,
-                width: double.infinity,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFE5EAF0),
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                child: const Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      Icons.map_outlined,
-                      size: 55,
-                      color: TriCoraTheme.navy,
-                    ),
-                    SizedBox(height: 10),
-                    Text(
-                      'Bongao, Tawi-Tawi',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        color: TriCoraTheme.navy,
-                      ),
-                    ),
-                    SizedBox(height: 5),
-                    Text(
-                      'Map integration coming next',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: TriCoraTheme.muted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+              // OPENSTREETMAP PREVIEW
+              const PassengerMapPreview(),
 
               const SizedBox(height: 28),
 
@@ -219,8 +243,7 @@ class PassengerDashboard extends StatelessWidget {
               ),
               const SizedBox(height: 12),
 
-              StreamBuilder<
-                  QuerySnapshot<Map<String, dynamic>>>(
+              StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                 stream: _driverService.getAvailableDrivers(),
                 builder: (context, snapshot) {
                   if (snapshot.hasError) {
@@ -287,18 +310,17 @@ class PassengerDashboard extends StatelessWidget {
   }
 
   Widget _buildMyRides() {
-    return StreamBuilder<
-        QuerySnapshot<Map<String, dynamic>>>(
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: _rideService.getPassengerRides(),
       builder: (context, snapshot) {
-      if (snapshot.hasError) {
-  debugPrint('PASSENGER RIDE ERROR: ${snapshot.error}');
+        if (snapshot.hasError) {
+          debugPrint('PASSENGER RIDE ERROR: ${snapshot.error}');
 
-  return _messageCard(
-    Icons.error_outline,
-    'Firestore Error: ${snapshot.error}',
-  );
-}
+          return _messageCard(
+            Icons.error_outline,
+            'Firestore Error: ${snapshot.error}',
+          );
+        }
 
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Padding(
@@ -418,6 +440,35 @@ class PassengerDashboard extends StatelessWidget {
               ride['destination']?.toString() ?? '',
               TriCoraTheme.red,
             ),
+
+            // REPORT FARE PROBLEM FOR COMPLETED RIDES
+            if (status == 'completed') ...[
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => FareComplaintPage(
+                          rideId: rideId,
+                        ),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.report_problem_outlined),
+                  label: const Text('Report Fare Problem'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: TriCoraTheme.red,
+                    side: const BorderSide(
+                      color: TriCoraTheme.red,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+
             const SizedBox(height: 10),
             const Row(
               mainAxisAlignment: MainAxisAlignment.end,

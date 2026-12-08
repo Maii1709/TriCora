@@ -7,6 +7,7 @@ import '../../auth/presentation/sign_in_page.dart';
 import '../../auth/services/auth_service.dart';
 import '../services/terminal_service.dart';
 import 'fare_management_page.dart';
+import 'fare_complaint_management_page.dart';
 
 class AdminDashboard extends StatefulWidget {
   const AdminDashboard({super.key});
@@ -519,6 +520,66 @@ class _AdminDashboardState extends State<AdminDashboard> {
                         context,
                         MaterialPageRoute(
                           builder: (_) => const FareManagementPage(),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+
+                const SizedBox(height: 32),
+
+                // FARE COMPLAINT MANAGEMENT
+                _sectionTitle('Passenger Complaints'),
+                const SizedBox(height: 12),
+                Card(
+                  elevation: 0,
+                  color: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    side: const BorderSide(color: TriCoraTheme.border),
+                  ),
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 8,
+                    ),
+                    leading: Container(
+                      width: 46,
+                      height: 46,
+                      decoration: BoxDecoration(
+                        color: Colors.orange.withAlpha(20),
+                        borderRadius: BorderRadius.circular(13),
+                      ),
+                      child: const Icon(
+                        Icons.report_problem_outlined,
+                        color: Colors.orange,
+                      ),
+                    ),
+                    title: const Text(
+                      'Manage Fare Complaints',
+                      style: TextStyle(
+                        color: TriCoraTheme.navy,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    subtitle: const Text(
+                      'Review passenger reports and resolve fare disputes.',
+                      style: TextStyle(
+                        color: TriCoraTheme.muted,
+                        fontSize: 12,
+                      ),
+                    ),
+                    trailing: const Icon(
+                      Icons.arrow_forward_ios,
+                      size: 17,
+                      color: TriCoraTheme.muted,
+                    ),
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              const FareComplaintManagementPage(),
                         ),
                       );
                     },

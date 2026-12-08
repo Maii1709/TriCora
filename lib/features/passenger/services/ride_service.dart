@@ -18,6 +18,28 @@ class RideService {
     return user.uid;
   }
 
+  // CREATE A NOTIFICATION DOCUMENT.
+  Map<String, dynamic> _notificationData({
+    required String recipientId,
+    required String recipientRole,
+    required String title,
+    required String message,
+    required String type,
+    required String rideId,
+  }) {
+    return {
+      'recipientId': recipientId,
+      'recipientRole': recipientRole,
+      'senderId': _uid,
+      'title': title,
+      'message': message,
+      'type': type,
+      'rideId': rideId,
+      'isRead': false,
+      'createdAt': FieldValue.serverTimestamp(),
+    };
+  }
+
   // CREATE A RIDE REQUEST
   Future<String> createRideRequest({
     required String driverId,
@@ -42,14 +64,14 @@ class RideService {
     final passengerRef =
         _firestore.collection('users').doc(passengerId);
 
-    // Read the driver's PUBLIC profile.
-    // Passengers are not allowed to read another driver's
-    // private users/{driverId} document.
     final publicDriverRef = _firestore
         .collection('driver_public_profiles')
         .doc(driverId);
 
     final rideRef = _firestore.collection('rides').doc();
+
+    final notificationRef =
+        _firestore.collection('notifications').doc();
 
     return _firestore.runTransaction((transaction) async {
       final passengerSnapshot =
@@ -69,7 +91,6 @@ class RideService {
       final passenger = passengerSnapshot.data()!;
       final driver = publicDriverSnapshot.data()!;
 
-      // Validate passenger account.
       if (passenger['role'] != 'passenger' ||
           passenger['accountStatus'] != 'active') {
         throw Exception(
@@ -77,7 +98,6 @@ class RideService {
         );
       }
 
-      // Validate the driver's public profile.
       if (driver['verificationStatus'] != 'approved' ||
           driver['availabilityStatus'] != 'available') {
         throw Exception(
@@ -102,7 +122,6 @@ class RideService {
         );
       }
 
-      // Create the ride request.
       transaction.set(rideRef, {
         'rideId': rideRef.id,
         'passengerId': passengerId,
@@ -118,6 +137,20 @@ class RideService {
         'createdAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
       });
+
+      // Notify the driver about the new ride request.
+      transaction.set(
+        notificationRef,
+        _notificationData(
+          recipientId: driverId,
+          recipientRole: 'driver',
+          title: 'New Ride Request',
+          message:
+              '${passenger['fullName'] ?? 'A passenger'} requested a ride from ${pickupLocation.trim()} to ${destination.trim()}.',
+          type: 'new_ride_request',
+          rideId: rideRef.id,
+        ),
+      );
 
       return rideRef.id;
     });
@@ -168,6 +201,9 @@ class RideService {
         .collection('driver_public_profiles')
         .doc(driverId);
 
+    final notificationRef =
+        _firestore.collection('notifications').doc();
+
     await _firestore.runTransaction((transaction) async {
       final rideSnapshot = await transaction.get(rideRef);
       final driverSnapshot = await transaction.get(driverRef);
@@ -214,6 +250,20 @@ class RideService {
         'availabilityStatus': 'on_trip',
         'updatedAt': FieldValue.serverTimestamp(),
       });
+
+      // Notify the passenger.
+      transaction.set(
+        notificationRef,
+        _notificationData(
+          recipientId: ride['passengerId'],
+          recipientRole: 'passenger',
+          title: 'Ride Accepted',
+          message:
+              '${ride['driverName']} accepted your ride request.',
+          type: 'ride_accepted',
+          rideId: rideId,
+        ),
+      );
     });
   }
 
@@ -230,6 +280,9 @@ class RideService {
     final publicDriverRef = _firestore
         .collection('driver_public_profiles')
         .doc(driverId);
+
+    final notificationRef =
+        _firestore.collection('notifications').doc();
 
     await _firestore.runTransaction((transaction) async {
       final rideSnapshot = await transaction.get(rideRef);
@@ -279,6 +332,20 @@ class RideService {
         'availabilityStatus': 'available',
         'updatedAt': FieldValue.serverTimestamp(),
       });
+
+      // Notify the passenger.
+      transaction.set(
+        notificationRef,
+        _notificationData(
+          recipientId: ride['passengerId'],
+          recipientRole: 'passenger',
+          title: 'Ride Completed',
+          message:
+              'Your ride with ${ride['driverName']} has been completed.',
+          type: 'ride_completed',
+          rideId: rideId,
+        ),
+      );
     });
   }
 
@@ -288,6 +355,9 @@ class RideService {
 
     final rideRef =
         _firestore.collection('rides').doc(rideId);
+
+    final notificationRef =
+        _firestore.collection('notifications').doc();
 
     await _firestore.runTransaction((transaction) async {
       final rideSnapshot = await transaction.get(rideRef);
@@ -310,6 +380,20 @@ class RideService {
         'declinedAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
       });
+
+      // Notify the passenger.
+      transaction.set(
+        notificationRef,
+        _notificationData(
+          recipientId: ride['passengerId'],
+          recipientRole: 'passenger',
+          title: 'Ride Request Declined',
+          message:
+              '${ride['driverName']} declined your ride request.',
+          type: 'ride_declined',
+          rideId: rideId,
+        ),
+      );
     });
   }
 
@@ -319,6 +403,9 @@ class RideService {
 
     final rideRef =
         _firestore.collection('rides').doc(rideId);
+
+    final notificationRef =
+        _firestore.collection('notifications').doc();
 
     await _firestore.runTransaction((transaction) async {
       final rideSnapshot = await transaction.get(rideRef);
@@ -341,6 +428,20 @@ class RideService {
         'cancelledAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
       });
+
+      // Notify the driver.
+      transaction.set(
+        notificationRef,
+        _notificationData(
+          recipientId: ride['driverId'],
+          recipientRole: 'driver',
+          title: 'Ride Request Cancelled',
+          message:
+              '${ride['passengerName']} cancelled the ride request.',
+          type: 'ride_cancelled',
+          rideId: rideId,
+        ),
+      );
     });
   }
 }

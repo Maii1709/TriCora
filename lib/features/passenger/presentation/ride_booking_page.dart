@@ -14,10 +14,8 @@ class RideBookingPage extends StatefulWidget {
 
 class _RideBookingPageState extends State<RideBookingPage> {
   final RideService _rideService = RideService();
-
   final TextEditingController _pickupController =
       TextEditingController();
-
   final TextEditingController _destinationController =
       TextEditingController();
 
@@ -39,6 +37,42 @@ class _RideBookingPageState extends State<RideBookingPage> {
       _pickupController.text = destination;
       _destinationController.text = pickup;
     });
+  }
+
+  String _normalizeLocation(String value) {
+    return value.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
+  }
+
+  Map<String, dynamic>? _findMatchingFareGuide(
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> fareGuides,
+  ) {
+    final pickup = _normalizeLocation(_pickupController.text);
+    final destination = _normalizeLocation(_destinationController.text);
+
+    if (pickup.isEmpty || destination.isEmpty) return null;
+
+    for (final document in fareGuides) {
+      final fare = document.data();
+
+      final origin =
+          _normalizeLocation((fare['origin'] ?? '').toString());
+      final target =
+          _normalizeLocation((fare['destination'] ?? '').toString());
+
+      if (pickup == origin && destination == target) {
+        return fare;
+      }
+    }
+
+    return null;
+  }
+
+  String _formatFare(dynamic amount) {
+    final value = amount is num
+        ? amount.toDouble()
+        : double.tryParse(amount.toString()) ?? 0;
+
+    return value.toStringAsFixed(2);
   }
 
   Future<void> _submitBooking() async {
@@ -96,6 +130,180 @@ class _RideBookingPageState extends State<RideBookingPage> {
     );
   }
 
+  Widget _buildFareGuideSection() {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: FirebaseFirestore.instance
+          .collection('fare_guides')
+          .where('isActive', isEqualTo: true)
+          .snapshots(),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return const Card(
+            child: Padding(
+              padding: EdgeInsets.all(16),
+              child: Text(
+                'Fare information is currently unavailable. '
+                'Please try again later.',
+              ),
+            ),
+          );
+        }
+
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Card(
+            child: Padding(
+              padding: EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                    ),
+                  ),
+                  SizedBox(width: 12),
+                  Expanded(
+                    child: Text('Loading fare guides...'),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+
+        final fareGuides = snapshot.data?.docs ?? [];
+        final matchingFare = _findMatchingFareGuide(fareGuides);
+
+        if (_pickupController.text.trim().isEmpty ||
+            _destinationController.text.trim().isEmpty) {
+          return Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.info_outline,
+                    color: TriCoraTheme.red,
+                  ),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Text(
+                      'Enter your pickup and destination to check '
+                      'the suggested fare.',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+
+        if (matchingFare == null) {
+          return const Card(
+            child: Padding(
+              padding: EdgeInsets.all(16),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.info_outline,
+                    color: Colors.orange,
+                  ),
+                  SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'No active fare guide matches this exact route. '
+                      'Please confirm the fare with your driver before '
+                      'starting the trip.',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+
+        return Card(
+          color: Colors.green.withValues(alpha: 0.08),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.price_check,
+                      color: Colors.green,
+                    ),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        'Suggested Fare Range',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.green.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: const Text(
+                        'Active Guide',
+                        style: TextStyle(
+                          color: Colors.green,
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  "${matchingFare['origin']} → "
+                  "${matchingFare['destination']}",
+                  style: const TextStyle(
+                    color: Colors.black54,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '₱${_formatFare(matchingFare['minimumFare'])} – '
+                  '₱${_formatFare(matchingFare['maximumFare'])}',
+                  style: const TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.green,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'This is the suggested fare range set by the '
+                  'TriCora Admin. Confirm the final fare with your '
+                  'driver before the trip.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Colors.black54,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -124,6 +332,7 @@ class _RideBookingPageState extends State<RideBookingPage> {
 
             TextField(
               controller: _pickupController,
+              onChanged: (_) => setState(() {}),
               decoration: InputDecoration(
                 labelText: 'Pickup Location',
                 hintText: 'Enter your pickup landmark',
@@ -148,6 +357,7 @@ class _RideBookingPageState extends State<RideBookingPage> {
 
             TextField(
               controller: _destinationController,
+              onChanged: (_) => setState(() {}),
               decoration: InputDecoration(
                 labelText: 'Destination',
                 hintText: 'Enter your destination',
@@ -161,6 +371,10 @@ class _RideBookingPageState extends State<RideBookingPage> {
               ),
             ),
 
+            const SizedBox(height: 16),
+
+            _buildFareGuideSection(),
+
             const SizedBox(height: 28),
 
             const Text(
@@ -170,10 +384,10 @@ class _RideBookingPageState extends State<RideBookingPage> {
                 fontWeight: FontWeight.bold,
               ),
             ),
+
             const SizedBox(height: 12),
 
-            StreamBuilder<
-                QuerySnapshot<Map<String, dynamic>>>(
+            StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
               stream: _rideService.getAvailableDrivers(),
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
@@ -206,18 +420,15 @@ class _RideBookingPageState extends State<RideBookingPage> {
 
                 if (_selectedDriverId != null &&
                     !drivers.any(
-                      (driver) =>
-                          driver.id == _selectedDriverId,
+                      (driver) => driver.id == _selectedDriverId,
                     )) {
-                  WidgetsBinding.instance.addPostFrameCallback(
-                    (_) {
-                      if (mounted) {
-                        setState(() {
-                          _selectedDriverId = null;
-                        });
-                      }
-                    },
-                  );
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted) {
+                      setState(() {
+                        _selectedDriverId = null;
+                      });
+                    }
+                  });
                 }
 
                 return RadioGroup<String>(
@@ -231,12 +442,9 @@ class _RideBookingPageState extends State<RideBookingPage> {
                     children: drivers.map((document) {
                       final data = document.data();
 
-                      final name =
-                          data['fullName'] ?? 'Driver';
-
+                      final name = data['fullName'] ?? 'Driver';
                       final vehicleType =
                           data['vehicleType'] ?? 'Tricycle';
-
                       final plate =
                           data['vehiclePlate'] ?? 'Not provided';
 
@@ -257,7 +465,9 @@ class _RideBookingPageState extends State<RideBookingPage> {
                             '$vehicleType • $plate',
                           ),
                           secondary: const CircleAvatar(
-                            child: Icon(Icons.electric_rickshaw),
+                            child: Icon(
+                              Icons.electric_rickshaw,
+                            ),
                           ),
                         ),
                       );
@@ -336,8 +546,7 @@ class RideStatusPage extends StatelessWidget {
             );
           }
 
-          if (!snapshot.hasData ||
-              !snapshot.data!.exists) {
+          if (!snapshot.hasData || !snapshot.data!.exists) {
             return const Center(
               child: Text('Ride request not found.'),
             );

@@ -1,3 +1,4 @@
+
 name: tricora
 description: TriCora digital tricycle transportation management system.
 publish_to: "none"
@@ -9,10 +10,18 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+
   cupertino_icons: ^1.0.8
+
+  # FIREBASE
   firebase_core: ^5.1.0
   firebase_auth: ^7.0.1
   cloud_firestore: ^7.1.0
+
+  # MAP AND GPS
+  flutter_map: ^8.4.0
+  latlong2: ^0.10.1
+  geolocator: ^14.2.0
 
 dev_dependencies:
   flutter_test:

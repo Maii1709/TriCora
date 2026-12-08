@@ -7,6 +7,8 @@ import '../../../core/theme/tricora_theme.dart';
 import '../../auth/presentation/sign_in_page.dart';
 import '../../auth/services/auth_service.dart';
 import '../../passenger/services/ride_service.dart';
+import '../../notifications/presentation/notification_page.dart';
+import '../../notifications/services/notification_service.dart';
 import '../services/driver_service.dart';
 
 class DriverDashboard extends StatefulWidget {
@@ -19,12 +21,72 @@ class DriverDashboard extends StatefulWidget {
 class _DriverDashboardState extends State<DriverDashboard> {
   final DriverService _driverService = DriverService();
   final RideService _rideService = RideService();
+  final NotificationService _notificationService = NotificationService();
 
   bool _isUpdating = false;
   final Set<String> _processingRequests = {};
 
   String get _driverId {
     return FirebaseAuth.instance.currentUser?.uid ?? '';
+  }
+
+  void _openNotifications() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const NotificationPage(),
+      ),
+    );
+  }
+
+  Widget _notificationButton() {
+    return StreamBuilder<int>(
+      stream: _notificationService.getUnreadCount(),
+      builder: (context, snapshot) {
+        final unreadCount = snapshot.data ?? 0;
+
+        return IconButton(
+          tooltip: 'Notifications',
+          onPressed: _openNotifications,
+          icon: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              const Icon(
+                Icons.notifications_none,
+                color: TriCoraTheme.navy,
+                size: 27,
+              ),
+              if (unreadCount > 0)
+                Positioned(
+                  right: -7,
+                  top: -6,
+                  child: Container(
+                    padding: const EdgeInsets.all(4),
+                    constraints: const BoxConstraints(
+                      minWidth: 17,
+                      minHeight: 17,
+                    ),
+                    decoration: const BoxDecoration(
+                      color: TriCoraTheme.red,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Center(
+                      child: Text(
+                        unreadCount > 99 ? '99+' : '$unreadCount',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 9,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
   }
 
   String _availabilityLabel(String status) {
@@ -310,6 +372,7 @@ class _DriverDashboardState extends State<DriverDashboard> {
           ],
         ),
         actions: [
+          _notificationButton(),
           IconButton(
             onPressed: _logout,
             tooltip: 'Logout',
