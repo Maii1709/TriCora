@@ -1,4 +1,3 @@
-
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
@@ -16,30 +15,31 @@ class NotificationService {
     return user.uid;
   }
 
-  // GET THE CURRENT USER'S NOTIFICATIONS
+  // GET THE CURRENT USER'S NOTIFICATIONS.
+  // No orderBy: avoids requiring a composite index.
   Stream<QuerySnapshot<Map<String, dynamic>>> getNotifications() {
     return _firestore
         .collection('notifications')
         .where('recipientId', isEqualTo: _uid)
-        .orderBy('createdAt', descending: true)
         .snapshots();
   }
 
-  // GET THE NUMBER OF UNREAD NOTIFICATIONS
+  // GET UNREAD COUNT WITHOUT A COMPOSITE INDEX.
   Stream<int> getUnreadCount() {
     return _firestore
         .collection('notifications')
         .where('recipientId', isEqualTo: _uid)
-        .where('isRead', isEqualTo: false)
         .snapshots()
-        .map((snapshot) => snapshot.docs.length);
+        .map(
+          (snapshot) =>
+              snapshot.docs.where((doc) => doc.data()['isRead'] != true).length,
+        );
   }
 
-  // MARK ONE NOTIFICATION AS READ
+  // MARK ONE NOTIFICATION AS READ.
   Future<void> markAsRead(String notificationId) async {
-    final notificationRef = _firestore
-        .collection('notifications')
-        .doc(notificationId);
+    final notificationRef =
+        _firestore.collection('notifications').doc(notificationId);
 
     final notification = await notificationRef.get();
 
@@ -60,33 +60,33 @@ class NotificationService {
     });
   }
 
-  // MARK ALL NOTIFICATIONS AS READ
+  // MARK ALL UNREAD NOTIFICATIONS AS READ.
   Future<void> markAllAsRead() async {
-    final unreadNotifications = await _firestore
+    final userNotifications = await _firestore
         .collection('notifications')
         .where('recipientId', isEqualTo: _uid)
-        .where('isRead', isEqualTo: false)
         .get();
 
-    if (unreadNotifications.docs.isEmpty) {
+    final unreadNotifications = userNotifications.docs
+        .where((doc) => doc.data()['isRead'] != true)
+        .toList();
+
+    if (unreadNotifications.isEmpty) {
       return;
     }
 
-    // Firestore allows a maximum of 500 writes per batch.
     const batchLimit = 450;
 
-    for (var i = 0;
-        i < unreadNotifications.docs.length;
-        i += batchLimit) {
+    for (var i = 0; i < unreadNotifications.length; i += batchLimit) {
       final batch = _firestore.batch();
 
-      final end = (i + batchLimit < unreadNotifications.docs.length)
+      final end = (i + batchLimit < unreadNotifications.length)
           ? i + batchLimit
-          : unreadNotifications.docs.length;
+          : unreadNotifications.length;
 
       for (var j = i; j < end; j++) {
         batch.update(
-          unreadNotifications.docs[j].reference,
+          unreadNotifications[j].reference,
           {'isRead': true},
         );
       }

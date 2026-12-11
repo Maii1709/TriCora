@@ -267,9 +267,19 @@ class RideService {
     });
   }
 
-  // COMPLETE AN ACCEPTED RIDE
-  Future<void> completeRide(String rideId) async {
+  // COMPLETE AN ACCEPTED RIDE AND RECORD THE ACTUAL FARE.
+  Future<void> completeRide(
+    String rideId, {
+    required double fareAmount,
+  }) async {
     final driverId = _uid;
+
+    // Validate the actual agreed fare.
+    if (!fareAmount.isFinite ||
+        fareAmount <= 0 ||
+        fareAmount > 100000) {
+      throw Exception('Please enter a valid fare amount.');
+    }
 
     final rideRef =
         _firestore.collection('rides').doc(rideId);
@@ -317,12 +327,17 @@ class RideService {
         );
       }
 
+      // Save the actual agreed fare and complete the ride.
       transaction.update(rideRef, {
         'status': 'completed',
+        'fareAmount': fareAmount,
+        'fareCurrency': 'PHP',
+        'fareRecordedAt': FieldValue.serverTimestamp(),
         'completedAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
       });
 
+      // Make the driver available for another ride.
       transaction.update(driverRef, {
         'availabilityStatus': 'available',
         'isAvailable': true,

@@ -11,6 +11,7 @@ dependencies:
   flutter:
     sdk: flutter
 
+  google_fonts: ^6.2.1
   cupertino_icons: ^1.0.8
 
   # FIREBASE
@@ -22,6 +23,9 @@ dependencies:
   flutter_map: ^8.4.0
   latlong2: ^0.10.1
   geolocator: ^14.2.0
+  image_picker: ^1.2.4
+  firebase_storage: ^14.1.0
+  supabase_flutter: ^2.18.4
 
 dev_dependencies:
   flutter_test:
@@ -30,3 +34,5 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/images/

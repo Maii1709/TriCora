@@ -1,4 +1,3 @@
-
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
@@ -33,7 +32,9 @@ class _NotificationPageState extends State<NotificationPage> {
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Unable to update notifications: $e')),
+        SnackBar(
+          content: Text('Unable to update notifications: $e'),
+        ),
       );
     } finally {
       if (mounted) {
@@ -58,7 +59,9 @@ class _NotificationPageState extends State<NotificationPage> {
       showDialog<void>(
         context: context,
         builder: (dialogContext) => AlertDialog(
-          title: Text(data['title']?.toString() ?? 'Notification'),
+          title: Text(
+            data['title']?.toString() ?? 'Notification',
+          ),
           content: Text(message),
           actions: [
             TextButton(
@@ -72,7 +75,9 @@ class _NotificationPageState extends State<NotificationPage> {
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Unable to open notification: $e')),
+        SnackBar(
+          content: Text('Unable to open notification: $e'),
+        ),
       );
     }
   }
@@ -100,6 +105,7 @@ class _NotificationPageState extends State<NotificationPage> {
     }
 
     final date = timestamp.toDate();
+
     return '${date.day}/${date.month}/${date.year} '
         '${date.hour.toString().padLeft(2, '0')}:'
         '${date.minute.toString().padLeft(2, '0')}';
@@ -109,7 +115,9 @@ class _NotificationPageState extends State<NotificationPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Notifications'),
+        // Removed the duplicate Notifications title.
+        // Keep the back button and Mark all read action.
+        title: const SizedBox.shrink(),
         actions: [
           TextButton(
             onPressed: _markingAllAsRead ? null : _markAllAsRead,
@@ -117,7 +125,9 @@ class _NotificationPageState extends State<NotificationPage> {
                 ? const SizedBox(
                     width: 18,
                     height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                    ),
                   )
                 : const Text('Mark all read'),
           ),
@@ -138,7 +148,17 @@ class _NotificationPageState extends State<NotificationPage> {
             );
           }
 
-          final notifications = snapshot.data?.docs ?? [];
+          final notifications = [...(snapshot.data?.docs ?? [])];
+
+          notifications.sort((a, b) {
+            final aTime = a.data()['createdAt'];
+            final bTime = b.data()['createdAt'];
+
+            if (aTime is! Timestamp) return 1;
+            if (bTime is! Timestamp) return -1;
+
+            return bTime.compareTo(aTime);
+          });
 
           if (notifications.isEmpty) {
             return const Center(
@@ -166,8 +186,7 @@ class _NotificationPageState extends State<NotificationPage> {
           return ListView.separated(
             padding: const EdgeInsets.all(16),
             itemCount: notifications.length,
-            separatorBuilder: (context, index) =>
-                const SizedBox(height: 8),
+            separatorBuilder: (context, index) => const SizedBox(height: 8),
             itemBuilder: (context, index) {
               final notification = notifications[index];
               final data = notification.data();
@@ -188,20 +207,23 @@ class _NotificationPageState extends State<NotificationPage> {
                     data,
                   ),
                   leading: CircleAvatar(
-                    child: Icon(_getNotificationIcon(type)),
+                    child: Icon(
+                      _getNotificationIcon(type),
+                    ),
                   ),
                   title: Text(
                     data['title']?.toString() ?? 'Notification',
                     style: TextStyle(
-                      fontWeight:
-                          isRead ? FontWeight.normal : FontWeight.bold,
+                      fontWeight: isRead ? FontWeight.normal : FontWeight.bold,
                     ),
                   ),
                   subtitle: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const SizedBox(height: 4),
-                      Text(data['message']?.toString() ?? ''),
+                      Text(
+                        data['message']?.toString() ?? '',
+                      ),
                       const SizedBox(height: 6),
                       Text(
                         _formatDate(data['createdAt']),

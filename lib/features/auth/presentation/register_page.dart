@@ -33,6 +33,8 @@ class _RegisterPageState extends State<RegisterPage> {
   bool obscureConfirmPassword = true;
   bool isLoading = false;
 
+  static const Color brandRed = Color(0xFFBE0021);
+
   @override
   void dispose() {
     _nameController.dispose();
@@ -55,6 +57,7 @@ class _RegisterPageState extends State<RegisterPage> {
       style: const TextStyle(
         fontWeight: FontWeight.w700,
         fontSize: 12,
+        color: TriCoraTheme.navy,
       ),
     );
   }
@@ -87,16 +90,16 @@ class _RegisterPageState extends State<RegisterPage> {
 
     try {
       await _authService.registerUser(
-        fullName: _nameController.text,
-        mobileNumber: _mobileController.text,
-        email: _emailController.text,
+        fullName: _nameController.text.trim(),
+        mobileNumber: _mobileController.text.trim(),
+        email: _emailController.text.trim(),
         password: _passwordController.text,
         role: roleLabel,
         vehicleType: selectedRole == RegistrationRole.driver
             ? _vehicleType
             : null,
         vehiclePlate: selectedRole == RegistrationRole.driver
-            ? _vehiclePlateController.text
+            ? _vehiclePlateController.text.trim()
             : null,
       );
 
@@ -138,7 +141,7 @@ class _RegisterPageState extends State<RegisterPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(getFirebaseErrorMessage(error)),
-          backgroundColor: TriCoraTheme.red,
+          backgroundColor: brandRed,
           duration: const Duration(seconds: 5),
         ),
       );
@@ -149,92 +152,193 @@ class _RegisterPageState extends State<RegisterPage> {
     }
   }
 
+  Widget _buildRoleSelector() {
+    return Container(
+      height: 44,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border.all(
+          color: Colors.grey.shade500,
+          width: 1,
+        ),
+        borderRadius: BorderRadius.circular(25),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: _roleOption(
+              role: RegistrationRole.passenger,
+              label: 'Passenger',
+              icon: Icons.check,
+              isLeft: true,
+            ),
+          ),
+          Container(
+            width: 1,
+            color: Colors.grey.shade400,
+          ),
+          Expanded(
+            child: _roleOption(
+              role: RegistrationRole.driver,
+              label: 'Driver',
+              icon: Icons.directions_car_outlined,
+              isLeft: false,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _roleOption({
+    required RegistrationRole role,
+    required String label,
+    required IconData icon,
+    required bool isLeft,
+  }) {
+    final isSelected = selectedRole == role;
+
+    return GestureDetector(
+      onTap: isLoading
+          ? null
+          : () {
+              setState(() {
+                selectedRole = role;
+
+                if (role == RegistrationRole.passenger) {
+                  _vehicleType = null;
+                }
+              });
+            },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        height: double.infinity,
+        decoration: BoxDecoration(
+          color: isSelected
+              ? const Color(0xFFF9DEDC)
+              : Colors.transparent,
+          borderRadius: BorderRadius.horizontal(
+            left: isLeft
+                ? const Radius.circular(25)
+                : Radius.zero,
+            right: isLeft
+                ? Radius.zero
+                : const Radius.circular(25),
+          ),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              icon,
+              size: 17,
+              color: isSelected ? brandRed : TriCoraTheme.navy,
+            ),
+            const SizedBox(width: 7),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 13,
+                color: isSelected ? brandRed : TriCoraTheme.navy,
+                fontWeight:
+                    isSelected ? FontWeight.w600 : FontWeight.w400,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTextField({
+    required String label,
+    required TextEditingController controller,
+    required String hint,
+    required IconData icon,
+    TextInputType keyboardType = TextInputType.text,
+    TextCapitalization capitalization = TextCapitalization.none,
+    String? Function(String?)? validator,
+    bool obscureText = false,
+    Widget? suffixIcon,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        buildInputLabel(label),
+        const SizedBox(height: 8),
+        TextFormField(
+          controller: controller,
+          enabled: !isLoading,
+          keyboardType: keyboardType,
+          textCapitalization: capitalization,
+          obscureText: obscureText,
+          decoration: InputDecoration(
+            hintText: hint,
+            prefixIcon: Icon(icon),
+            suffixIcon: suffixIcon,
+          ),
+          validator: validator,
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: const Color(0xFFF7F8FA),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 460),
             child: SingleChildScrollView(
-              padding: const EdgeInsets.all(24),
+              padding: const EdgeInsets.fromLTRB(24, 12, 24, 30),
               child: Form(
                 key: _formKey,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    IconButton(
-                      onPressed: isLoading
-                          ? null
-                          : () => Navigator.pop(context),
-                      icon: const Icon(Icons.arrow_back),
-                    ),
-                    const SizedBox(height: 16),
-
-                    Row(
-                      children: [
-                        Container(
-                          width: 48,
-                          height: 48,
-                          decoration: BoxDecoration(
-                            color: TriCoraTheme.red,
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: const Icon(
-                            Icons.directions_car_filled_outlined,
-                            color: Colors.white,
-                          ),
+                    // BACK BUTTON
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: IconButton(
+                        onPressed: isLoading
+                            ? null
+                            : () => Navigator.pop(context),
+                        icon: const Icon(
+                          Icons.arrow_back,
+                          color: TriCoraTheme.navy,
                         ),
-                        const SizedBox(width: 12),
-                        const Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text.rich(
-                              TextSpan(
-                                children: [
-                                  TextSpan(
-                                    text: 'TRI',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.w900,
-                                      color: TriCoraTheme.navy,
-                                    ),
-                                  ),
-                                  TextSpan(
-                                    text: 'CORA',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.w900,
-                                      color: TriCoraTheme.red,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              style: TextStyle(fontSize: 20),
-                            ),
-                            Text(
-                              'TAWI-TAWI TRANSPORT',
-                              style: TextStyle(
-                                fontSize: 10,
-                                letterSpacing: 1.5,
-                                color: TriCoraTheme.muted,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
+                      ),
                     ),
 
-                    const SizedBox(height: 36),
+                    const SizedBox(height: 10),
 
+                    // OFFICIAL TRICORA LOGO
+                    Center(
+                      child: Image.asset(
+                        'assets/images/logo.png',
+                        width: 190,
+                        height: 120,
+                        fit: BoxFit.contain,
+                      ),
+                    ),
+
+                    const SizedBox(height: 24),
+
+                    // REGISTRATION HEADING
                     const Text(
                       'JOIN TRICORA',
                       style: TextStyle(
-                        color: TriCoraTheme.red,
+                        color: brandRed,
                         fontSize: 11,
                         fontWeight: FontWeight.w800,
                         letterSpacing: 1.5,
                       ),
                     ),
+
                     const SizedBox(height: 10),
+
                     const Text(
                       'Create your account',
                       style: TextStyle(
@@ -243,7 +347,9 @@ class _RegisterPageState extends State<RegisterPage> {
                         fontWeight: FontWeight.w800,
                       ),
                     ),
+
                     const SizedBox(height: 8),
+
                     const Text(
                       'Register to access convenient and organized '
                       'tricycle transportation.',
@@ -252,94 +358,79 @@ class _RegisterPageState extends State<RegisterPage> {
                         height: 1.5,
                       ),
                     ),
+
                     const SizedBox(height: 28),
 
                     const Text(
                       'I want to register as',
-                      style: TextStyle(fontWeight: FontWeight.w700),
+                      style: TextStyle(
+                        color: TriCoraTheme.navy,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                      ),
                     ),
+
                     const SizedBox(height: 12),
 
-                    SegmentedButton<RegistrationRole>(
-                      segments: const [
-                        ButtonSegment(
-                          value: RegistrationRole.passenger,
-                          label: Text('Passenger'),
-                          icon: Icon(Icons.person_outline),
-                        ),
-                        ButtonSegment(
-                          value: RegistrationRole.driver,
-                          label: Text('Driver'),
-                          icon: Icon(Icons.directions_car_outlined),
-                        ),
-                      ],
-                      selected: {selectedRole},
-                      onSelectionChanged: isLoading
-                          ? null
-                          : (selection) {
-                              setState(() {
-                                selectedRole = selection.first;
-                              });
-                            },
-                    ),
+                    // PASSENGER / DRIVER SELECTOR
+                    _buildRoleSelector(),
 
-                    const SizedBox(height: 22),
+                    const SizedBox(height: 24),
 
-                    buildInputLabel('Full name'),
-                    const SizedBox(height: 8),
-                    TextFormField(
+                    // FULL NAME
+                    _buildTextField(
+                      label: 'Full name',
                       controller: _nameController,
-                      textCapitalization: TextCapitalization.words,
-                      enabled: !isLoading,
-                      decoration: const InputDecoration(
-                        hintText: 'Enter your full name',
-                        prefixIcon: Icon(Icons.person_outline),
-                      ),
+                      hint: 'Enter your full name',
+                      icon: Icons.person_outline,
+                      capitalization: TextCapitalization.words,
                       validator: (value) =>
                           value == null || value.trim().isEmpty
                               ? 'Please enter your full name.'
                               : null,
                     ),
 
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 18),
 
-                    buildInputLabel('Mobile number'),
-                    const SizedBox(height: 8),
-                    TextFormField(
+                    // MOBILE NUMBER
+                    _buildTextField(
+                      label: 'Mobile number',
                       controller: _mobileController,
+                      hint: '09XXXXXXXXX',
+                      icon: Icons.phone_outlined,
                       keyboardType: TextInputType.phone,
-                      enabled: !isLoading,
-                      decoration: const InputDecoration(
-                        hintText: '09XXXXXXXXX',
-                        prefixIcon: Icon(Icons.phone_outlined),
-                      ),
                       validator: (value) {
                         final mobile = value?.trim() ?? '';
+
                         if (!RegExp(r'^09\d{9}$').hasMatch(mobile)) {
                           return 'Enter a valid 11-digit PH mobile number.';
                         }
+
                         return null;
                       },
                     ),
 
                     // DRIVER-ONLY INFORMATION
                     if (selectedRole == RegistrationRole.driver) ...[
-                      const SizedBox(height: 22),
+                      const SizedBox(height: 24),
                       const Divider(),
                       const SizedBox(height: 16),
+
                       const Text(
                         'VEHICLE INFORMATION',
                         style: TextStyle(
-                          color: TriCoraTheme.red,
+                          color: brandRed,
                           fontSize: 11,
                           fontWeight: FontWeight.w800,
                           letterSpacing: 1.3,
                         ),
                       ),
-                      const SizedBox(height: 14),
+
+                      const SizedBox(height: 16),
 
                       buildInputLabel('Vehicle type'),
                       const SizedBox(height: 8),
+
                       DropdownButtonFormField<String>(
                         initialValue: _vehicleType,
                         decoration: const InputDecoration(
@@ -366,131 +457,138 @@ class _RegisterPageState extends State<RegisterPage> {
                                 setState(() => _vehicleType = value);
                               },
                         validator: (value) =>
-                            value == null ? 'Please select a vehicle type.' : null,
+                            value == null
+                                ? 'Please select a vehicle type.'
+                                : null,
                       ),
 
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 18),
 
-                      buildInputLabel('Vehicle plate number'),
-                      const SizedBox(height: 8),
-                      TextFormField(
+                      _buildTextField(
+                        label: 'Vehicle plate number',
                         controller: _vehiclePlateController,
-                        textCapitalization: TextCapitalization.characters,
-                        enabled: !isLoading,
-                        decoration: const InputDecoration(
-                          hintText: 'Enter plate number',
-                          prefixIcon: Icon(Icons.confirmation_number_outlined),
-                        ),
+                        hint: 'Enter plate number',
+                        icon: Icons.confirmation_number_outlined,
+                        capitalization: TextCapitalization.characters,
                         validator: (value) {
                           if (selectedRole != RegistrationRole.driver) {
                             return null;
                           }
+
                           if (value == null || value.trim().isEmpty) {
                             return 'Please enter your vehicle plate number.';
                           }
+
                           return null;
                         },
                       ),
-                      const SizedBox(height: 16),
                     ],
 
-                    buildInputLabel('Email address'),
-                    const SizedBox(height: 8),
-                    TextFormField(
+                    const SizedBox(height: 18),
+
+                    // EMAIL ADDRESS
+                    _buildTextField(
+                      label: 'Email address',
                       controller: _emailController,
+                      hint: 'Enter your email address',
+                      icon: Icons.email_outlined,
                       keyboardType: TextInputType.emailAddress,
-                      enabled: !isLoading,
-                      decoration: const InputDecoration(
-                        hintText: 'Enter your email address',
-                        prefixIcon: Icon(Icons.email_outlined),
-                      ),
                       validator: (value) {
                         final email = value?.trim() ?? '';
+
                         if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
                             .hasMatch(email)) {
                           return 'Please enter a valid email address.';
                         }
+
                         return null;
                       },
                     ),
 
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 18),
 
-                    buildInputLabel('Password'),
-                    const SizedBox(height: 8),
-                    TextFormField(
+                    // PASSWORD
+                    _buildTextField(
+                      label: 'Password',
                       controller: _passwordController,
+                      hint: 'Create a password',
+                      icon: Icons.lock_outline,
                       obscureText: obscurePassword,
-                      enabled: !isLoading,
-                      decoration: InputDecoration(
-                        hintText: 'Create a password',
-                        prefixIcon: const Icon(Icons.lock_outline),
-                        suffixIcon: IconButton(
-                          onPressed: () {
-                            setState(() {
-                              obscurePassword = !obscurePassword;
-                            });
-                          },
-                          icon: Icon(
-                            obscurePassword
-                                ? Icons.visibility_outlined
-                                : Icons.visibility_off_outlined,
-                          ),
+                      suffixIcon: IconButton(
+                        onPressed: () {
+                          setState(() {
+                            obscurePassword = !obscurePassword;
+                          });
+                        },
+                        icon: Icon(
+                          obscurePassword
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
                         ),
                       ),
                       validator: (value) {
                         if (value == null || value.isEmpty) {
                           return 'Please create a password.';
                         }
+
                         if (value.length < 6) {
                           return 'Password must be at least 6 characters.';
                         }
+
                         return null;
                       },
                     ),
 
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 18),
 
-                    buildInputLabel('Confirm password'),
-                    const SizedBox(height: 8),
-                    TextFormField(
+                    // CONFIRM PASSWORD
+                    _buildTextField(
+                      label: 'Confirm password',
                       controller: _confirmPasswordController,
+                      hint: 'Re-enter your password',
+                      icon: Icons.lock_outline,
                       obscureText: obscureConfirmPassword,
-                      enabled: !isLoading,
-                      decoration: InputDecoration(
-                        hintText: 'Re-enter your password',
-                        prefixIcon: const Icon(Icons.lock_outline),
-                        suffixIcon: IconButton(
-                          onPressed: () {
-                            setState(() {
-                              obscureConfirmPassword =
-                                  !obscureConfirmPassword;
-                            });
-                          },
-                          icon: Icon(
-                            obscureConfirmPassword
-                                ? Icons.visibility_outlined
-                                : Icons.visibility_off_outlined,
-                          ),
+                      suffixIcon: IconButton(
+                        onPressed: () {
+                          setState(() {
+                            obscureConfirmPassword =
+                                !obscureConfirmPassword;
+                          });
+                        },
+                        icon: Icon(
+                          obscureConfirmPassword
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
                         ),
                       ),
                       validator: (value) {
                         if (value == null || value.isEmpty) {
                           return 'Please confirm your password.';
                         }
+
                         if (value != _passwordController.text) {
                           return 'Passwords do not match.';
                         }
+
                         return null;
                       },
                     ),
 
-                    const SizedBox(height: 26),
+                    const SizedBox(height: 28),
 
+                    // CREATE ACCOUNT BUTTON
                     SizedBox(
                       width: double.infinity,
+                      height: 52,
                       child: ElevatedButton(
                         onPressed: isLoading ? null : registerAccount,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: brandRed,
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(13),
+                          ),
+                        ),
                         child: isLoading
                             ? const SizedBox(
                                 height: 22,
@@ -500,12 +598,18 @@ class _RegisterPageState extends State<RegisterPage> {
                                   color: Colors.white,
                                 ),
                               )
-                            : const Text('Create account'),
+                            : const Text(
+                                'Create account',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
                       ),
                     ),
 
                     const SizedBox(height: 18),
 
+                    // SIGN IN LINK
                     Center(
                       child: TextButton(
                         onPressed: isLoading

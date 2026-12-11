@@ -16,15 +16,12 @@ class DriverService {
 
   String? get _driverId => _auth.currentUser?.uid;
 
-  // TEMPORARY DESKTOP TEST MODE
-  // Bongao, Tawi-Tawi coordinates.
+  // Bongao coordinates for desktop web testing.
   static const double _testLatitude = 5.0300;
   static const double _testLongitude = 119.7730;
 
-  // Use test coordinates only when running in a Windows browser.
   bool get _isWindowsWebTest => kIsWeb;
 
-  // Get the currently signed-in driver's private profile.
   Stream<DocumentSnapshot<Map<String, dynamic>>>
       getDriverProfile() {
     final driverId = _driverId;
@@ -37,6 +34,194 @@ class DriverService {
         .collection('users')
         .doc(driverId)
         .snapshots();
+  }
+
+  // UPDATE DRIVER PERSONAL AND PUBLIC PROFILE INFORMATION.
+  Future<void> updateDriverProfile({
+    required String fullName,
+    required String mobileNumber,
+    required String driverBio,
+    required int yearsOfExperience,
+    required String serviceArea,
+  }) async {
+    final driverId = _driverId;
+
+    if (driverId == null) {
+      throw Exception('No driver is currently signed in.');
+    }
+
+    final cleanName = fullName.trim();
+    final cleanMobile = mobileNumber.trim();
+    final cleanBio = driverBio.trim();
+    final cleanArea = serviceArea.trim();
+
+    if (cleanName.length < 2 || cleanName.length > 100) {
+      throw Exception(
+        'Full name must be between 2 and 100 characters.',
+      );
+    }
+
+    if (cleanMobile.length < 7 || cleanMobile.length > 20) {
+      throw Exception('Enter a valid mobile number.');
+    }
+
+    if (cleanBio.length > 500) {
+      throw Exception(
+        'Your introduction cannot exceed 500 characters.',
+      );
+    }
+
+    if (yearsOfExperience < 0 || yearsOfExperience > 60) {
+      throw Exception(
+        'Years of experience must be between 0 and 60.',
+      );
+    }
+
+    if (cleanArea.length > 100) {
+      throw Exception(
+        'Service area cannot exceed 100 characters.',
+      );
+    }
+
+    final userReference =
+        _firestore.collection('users').doc(driverId);
+
+    final publicReference =
+        _firestore.collection('driver_public_profiles')
+            .doc(driverId);
+
+    await _firestore.runTransaction((transaction) async {
+      final userSnapshot =
+          await transaction.get(userReference);
+
+      if (!userSnapshot.exists) {
+        throw Exception('Driver profile not found.');
+      }
+
+      final userData = userSnapshot.data()!;
+
+      if (userData['role'] != 'driver') {
+        throw Exception('This account is not a driver.');
+      }
+
+      if (userData['accountStatus'] != 'active') {
+        throw Exception('Your account is not active.');
+      }
+
+      final isApproved =
+          userData['driverVerificationStatus'] == 'approved';
+
+      DocumentSnapshot<Map<String, dynamic>>? publicSnapshot;
+
+      if (isApproved) {
+        publicSnapshot =
+            await transaction.get(publicReference);
+      }
+
+      final profileData = <String, dynamic>{
+        'fullName': cleanName,
+        'mobileNumber': cleanMobile,
+        'driverBio': cleanBio,
+        'yearsOfExperience': yearsOfExperience,
+        'serviceArea': cleanArea,
+        'profileUpdatedAt': FieldValue.serverTimestamp(),
+      };
+
+      transaction.update(userReference, profileData);
+
+      // Publish only passenger-safe information for approved drivers.
+      if (isApproved) {
+        final publicData = <String, dynamic>{
+          'uid': driverId,
+          'fullName': cleanName,
+          'vehicleType': userData['vehicleType'] ?? 'Tricycle',
+          'vehiclePlate': userData['vehiclePlate'] ?? '',
+          'verificationStatus': 'approved',
+          'availabilityStatus':
+              userData['availabilityStatus'] ?? 'offline',
+          'driverBio': cleanBio,
+          'yearsOfExperience': yearsOfExperience,
+         'serviceArea': cleanArea,
+if (userData['avatarStoragePath'] != null)
+  'avatarStoragePath': userData['avatarStoragePath'],
+'updatedAt': FieldValue.serverTimestamp(),
+        };
+
+        if (publicSnapshot!.exists) {
+          transaction.update(publicReference, publicData);
+        } else {
+          transaction.set(publicReference, publicData);
+        }
+      }
+    });
+  }
+
+
+  // SAVE DRIVER AVATAR PATH TO PRIVATE AND PUBLIC PROFILES.
+  Future<void> updateDriverAvatar(String avatarStoragePath) async {
+    final driverId = _driverId;
+
+    if (driverId == null) {
+      throw Exception('No driver is currently signed in.');
+    }
+
+    if (avatarStoragePath.trim().isEmpty) {
+      throw Exception('Invalid driver avatar path.');
+    }
+
+    final userReference =
+        _firestore.collection('users').doc(driverId);
+
+    final publicReference =
+        _firestore.collection('driver_public_profiles').doc(driverId);
+
+    await _firestore.runTransaction((transaction) async {
+      final userSnapshot = await transaction.get(userReference);
+
+      if (!userSnapshot.exists) {
+        throw Exception('Driver profile not found.');
+      }
+
+      final userData = userSnapshot.data()!;
+
+      if (userData['role'] != 'driver') {
+        throw Exception('This account is not a driver.');
+      }
+
+      if (userData['accountStatus'] != 'active') {
+        throw Exception('Your account is not active.');
+      }
+
+      final isApproved =
+          userData['driverVerificationStatus'] == 'approved';
+
+      final avatarData = {
+        'avatarStoragePath': avatarStoragePath,
+        'profileUpdatedAt': FieldValue.serverTimestamp(),
+      };
+
+      DocumentSnapshot<Map<String, dynamic>>? publicSnapshot;
+
+      if (isApproved) {
+        publicSnapshot = await transaction.get(publicReference);
+      }
+
+      transaction.update(userReference, avatarData);
+
+      if (isApproved) {
+        final publicData = {
+          'uid': driverId,
+          'avatarStoragePath': avatarStoragePath,
+          'updatedAt': FieldValue.serverTimestamp(),
+        };
+
+        if (publicSnapshot!.exists) {
+          transaction.update(publicReference, publicData);
+        } else {
+          transaction.set(publicReference, publicData);
+        }
+      }
+    });
   }
 
   // Check and request GPS permission.
@@ -75,7 +260,6 @@ class DriverService {
       throw Exception('No driver is currently signed in.');
     }
 
-    // Avoid creating duplicate GPS subscriptions.
     if (_locationSubscription != null) {
       return;
     }
@@ -99,9 +283,7 @@ class DriverService {
       );
     }
 
-    final availability = data['availabilityStatus'];
-
-    if (availability == 'offline') {
+    if (data['availabilityStatus'] == 'offline') {
       return;
     }
 
@@ -109,19 +291,16 @@ class DriverService {
         .collection('driver_public_profiles')
         .doc(driverId);
 
-    // DESKTOP TEST MODE:
-    // Save Bongao coordinates instead of using inaccurate PC location.
+    // Desktop web test mode: use Bongao coordinates.
     if (_isWindowsWebTest) {
       await _saveDriverCoordinates(
         publicProfile,
         _testLatitude,
         _testLongitude,
       );
-
       return;
     }
 
-    // REAL DEVICE GPS:
     await _checkLocationPermission();
 
     final currentPosition =
@@ -137,7 +316,6 @@ class DriverService {
       currentPosition,
     );
 
-    // Continue updating the location as the driver moves.
     _locationSubscription =
         Geolocator.getPositionStream(
       locationSettings: const LocationSettings(
@@ -149,17 +327,12 @@ class DriverService {
         _saveDriverLocation(
           publicProfile,
           position,
-        ).catchError((error) {
-          // Prevent an unhandled Firestore update error.
-        });
+        ).catchError((error) {});
       },
-      onError: (error) {
-        // GPS stream errors should not crash the application.
-      },
+      onError: (error) {},
     );
   }
 
-  // Save actual GPS coordinates.
   Future<void> _saveDriverLocation(
     DocumentReference<Map<String, dynamic>> reference,
     Position position,
@@ -171,7 +344,6 @@ class DriverService {
     );
   }
 
-  // Save coordinates in Firestore.
   Future<void> _saveDriverCoordinates(
     DocumentReference<Map<String, dynamic>> reference,
     double latitude,
@@ -184,28 +356,50 @@ class DriverService {
     });
   }
 
-  // Stop sharing the driver's GPS location.
   Future<void> stopLocationTracking() async {
     await _locationSubscription?.cancel();
     _locationSubscription = null;
   }
 
-  // Update private and public availability together.
-  Future<void> updateAvailability(String status) async {
-    const allowedStatuses = [
-      'available',
-      'on_trip',
-      'offline',
-    ];
+  // Check whether the driver still has an accepted ride.
+  Future<bool> hasActiveRide() async {
+    final driverId = _driverId;
 
-    if (!allowedStatuses.contains(status)) {
-      throw Exception('Invalid availability status.');
+    if (driverId == null) {
+      throw Exception('No driver is currently signed in.');
+    }
+
+    final activeRides = await _firestore
+        .collection('rides')
+        .where('driverId', isEqualTo: driverId)
+        .where('status', isEqualTo: 'accepted')
+        .limit(1)
+        .get();
+
+    return activeRides.docs.isNotEmpty;
+  }
+
+  // Update private and public availability together.
+  // On Trip is controlled by accepting a ride, not manually.
+  Future<void> updateAvailability(String status) async {
+    if (status != 'available' && status != 'offline') {
+      throw Exception(
+        'On Trip is updated automatically when you accept a ride.',
+      );
     }
 
     final driverId = _driverId;
 
     if (driverId == null) {
       throw Exception('No driver is currently signed in.');
+    }
+
+    final activeRideExists = await hasActiveRide();
+
+    if (activeRideExists) {
+      throw Exception(
+        'You have an active passenger ride. Complete it before changing availability.',
+      );
     }
 
     final userReference =
@@ -216,7 +410,6 @@ class DriverService {
             .doc(driverId);
 
     await _firestore.runTransaction((transaction) async {
-      // Complete all reads before writing.
       final snapshot = await transaction.get(userReference);
       final publicSnapshot =
           await transaction.get(publicReference);
@@ -238,7 +431,7 @@ class DriverService {
       final isApproved =
           data['driverVerificationStatus'] == 'approved';
 
-      if (status != 'offline' && !isApproved) {
+      if (status == 'available' && !isApproved) {
         throw Exception(
           'Your driver account must be approved before going online.',
         );
@@ -257,6 +450,12 @@ class DriverService {
           'vehiclePlate': data['vehiclePlate'],
           'verificationStatus': 'approved',
           'availabilityStatus': status,
+          'driverBio': data['driverBio'] ?? '',
+          'yearsOfExperience':
+              data['yearsOfExperience'] ?? 0,
+          'serviceArea': data['serviceArea'] ?? '',
+          if (data['avatarStoragePath'] != null)
+  'avatarStoragePath': data['avatarStoragePath'],
           'updatedAt': FieldValue.serverTimestamp(),
         };
 
@@ -268,7 +467,6 @@ class DriverService {
       }
     });
 
-    // Start or stop location sharing based on availability.
     if (status == 'offline') {
       await stopLocationTracking();
     } else {
@@ -276,7 +474,6 @@ class DriverService {
     }
   }
 
-  // Get the current driver's profile once.
   Future<Map<String, dynamic>> getDriverDetails() async {
     final driverId = _driverId;
 

@@ -47,7 +47,8 @@ class _RideBookingPageState extends State<RideBookingPage> {
     List<QueryDocumentSnapshot<Map<String, dynamic>>> fareGuides,
   ) {
     final pickup = _normalizeLocation(_pickupController.text);
-    final destination = _normalizeLocation(_destinationController.text);
+    final destination =
+        _normalizeLocation(_destinationController.text);
 
     if (pickup.isEmpty || destination.isEmpty) return null;
 
@@ -183,7 +184,7 @@ class _RideBookingPageState extends State<RideBookingPage> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(
+                  const Icon(
                     Icons.info_outline,
                     color: TriCoraTheme.red,
                   ),
@@ -254,7 +255,8 @@ class _RideBookingPageState extends State<RideBookingPage> {
                         vertical: 4,
                       ),
                       decoration: BoxDecoration(
-                        color: Colors.green.withValues(alpha: 0.12),
+                        color:
+                            Colors.green.withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(20),
                       ),
                       child: const Text(
@@ -307,11 +309,8 @@ class _RideBookingPageState extends State<RideBookingPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Book a Tricycle'),
-        backgroundColor: TriCoraTheme.red,
-        foregroundColor: Colors.white,
-      ),
+      // Removed the inner AppBar to avoid the duplicate
+      // "Book a Ride" and "Book a Tricycle" headings.
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(20),
@@ -321,12 +320,15 @@ class _RideBookingPageState extends State<RideBookingPage> {
               style: TextStyle(
                 fontSize: 23,
                 fontWeight: FontWeight.bold,
+                color: TriCoraTheme.navy,
               ),
             ),
             const SizedBox(height: 8),
             const Text(
               'Enter your pickup point and destination.',
-              style: TextStyle(color: Colors.grey),
+              style: TextStyle(
+                color: TriCoraTheme.muted,
+              ),
             ),
             const SizedBox(height: 24),
 
@@ -382,6 +384,7 @@ class _RideBookingPageState extends State<RideBookingPage> {
               style: TextStyle(
                 fontSize: 20,
                 fontWeight: FontWeight.bold,
+                color: TriCoraTheme.navy,
               ),
             ),
 
@@ -449,9 +452,7 @@ class _RideBookingPageState extends State<RideBookingPage> {
                           data['vehiclePlate'] ?? 'Not provided';
 
                       return Card(
-                        margin: const EdgeInsets.only(
-                          bottom: 12,
-                        ),
+                        margin: const EdgeInsets.only(bottom: 12),
                         child: RadioListTile<String>(
                           value: document.id,
                           activeColor: TriCoraTheme.red,
@@ -510,6 +511,8 @@ class _RideBookingPageState extends State<RideBookingPage> {
     );
   }
 }
+
+// RIDE STATUS PAGE
 
 class RideStatusPage extends StatelessWidget {
   final String rideId;
@@ -615,8 +618,7 @@ class RideStatusPage extends StatelessWidget {
                       );
 
                       if (context.mounted) {
-                        ScaffoldMessenger.of(context)
-                            .showSnackBar(
+                        ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(
                             content: Text(
                               'Ride request cancelled.',
@@ -626,8 +628,7 @@ class RideStatusPage extends StatelessWidget {
                       }
                     } catch (e) {
                       if (context.mounted) {
-                        ScaffoldMessenger.of(context)
-                            .showSnackBar(
+                        ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
                             content: Text(
                               'Unable to cancel ride: $e',
