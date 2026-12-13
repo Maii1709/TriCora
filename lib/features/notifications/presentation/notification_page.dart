@@ -1,10 +1,16 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
-
 import '../services/notification_service.dart';
 
 class NotificationPage extends StatefulWidget {
-  const NotificationPage({super.key});
+  final VoidCallback? onOpenRideRequest;
+  final Future<void> Function(Map<String, dynamic> data)? onOpenNotification;
+
+  const NotificationPage({
+    super.key,
+    this.onOpenRideRequest,
+    this.onOpenNotification,
+  });
 
   @override
   State<NotificationPage> createState() => _NotificationPageState();
@@ -14,6 +20,10 @@ class _NotificationPageState extends State<NotificationPage> {
   final NotificationService _notificationService = NotificationService();
 
   bool _markingAllAsRead = false;
+
+  static const Color brandRed = Color(0xFFBE0021);
+  static const Color brandNavy = Color(0xFF17243A);
+  static const Color pageBackground = Color(0xFFF5F6F9);
 
   Future<void> _markAllAsRead() async {
     setState(() => _markingAllAsRead = true);
@@ -54,19 +64,42 @@ class _NotificationPageState extends State<NotificationPage> {
 
       if (!mounted) return;
 
-      final message = data['message']?.toString() ?? '';
+      if (widget.onOpenNotification != null) {
+        final callback = widget.onOpenNotification!;
+        Navigator.of(context).pop();
+        await callback(data);
+        return;
+      }
+
+      if (data['type']?.toString() == 'new_ride_request' &&
+          widget.onOpenRideRequest != null) {
+        final callback = widget.onOpenRideRequest!;
+        Navigator.of(context).pop();
+        callback();
+        return;
+      }
 
       showDialog<void>(
         context: context,
         builder: (dialogContext) => AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+          ),
           title: Text(
             data['title']?.toString() ?? 'Notification',
+            style: const TextStyle(
+              color: brandNavy,
+              fontWeight: FontWeight.w800,
+            ),
           ),
-          content: Text(message),
+          content: Text(data['message']?.toString() ?? ''),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Close'),
+              child: const Text(
+                'Close',
+                style: TextStyle(color: brandRed),
+              ),
             ),
           ],
         ),
@@ -76,7 +109,7 @@ class _NotificationPageState extends State<NotificationPage> {
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Unable to open notification: $e'),
+          content: Text('Failed to open notification: $e'),
         ),
       );
     }
@@ -85,24 +118,24 @@ class _NotificationPageState extends State<NotificationPage> {
   IconData _getNotificationIcon(String? type) {
     switch (type) {
       case 'new_ride_request':
-        return Icons.local_taxi;
+        return Icons.local_taxi_rounded;
       case 'ride_accepted':
-        return Icons.check_circle;
+        return Icons.check_circle_rounded;
       case 'ride_declined':
-        return Icons.cancel;
+        return Icons.cancel_rounded;
       case 'ride_completed':
-        return Icons.flag_circle;
+        return Icons.flag_circle_rounded;
       case 'ride_cancelled':
         return Icons.warning_amber_rounded;
+      case 'chat_message':
+        return Icons.chat_bubble_rounded;
       default:
-        return Icons.notifications;
+        return Icons.notifications_rounded;
     }
   }
 
   String _formatDate(dynamic timestamp) {
-    if (timestamp is! Timestamp) {
-      return 'Just now';
-    }
+    if (timestamp is! Timestamp) return 'Just now';
 
     final date = timestamp.toDate();
 
@@ -114,10 +147,22 @@ class _NotificationPageState extends State<NotificationPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: pageBackground,
       appBar: AppBar(
-        // Removed the duplicate Notifications title.
-        // Keep the back button and Mark all read action.
-        title: const SizedBox.shrink(),
+        automaticallyImplyLeading: false,
+        leading: null,
+        backgroundColor: Colors.white,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        titleSpacing: 20,
+        title: const Text(
+          'Notifications',
+          style: TextStyle(
+            color: brandNavy,
+            fontSize: 20,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
         actions: [
           TextButton(
             onPressed: _markingAllAsRead ? null : _markAllAsRead,
@@ -127,10 +172,19 @@ class _NotificationPageState extends State<NotificationPage> {
                     height: 18,
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
+                      color: brandRed,
                     ),
                   )
-                : const Text('Mark all read'),
+                : const Text(
+                    'Mark all read',
+                    style: TextStyle(
+                      color: brandRed,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12,
+                    ),
+                  ),
           ),
+          const SizedBox(width: 8),
         ],
       ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
@@ -144,7 +198,7 @@ class _NotificationPageState extends State<NotificationPage> {
 
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(
-              child: CircularProgressIndicator(),
+              child: CircularProgressIndicator(color: brandRed),
             );
           }
 
@@ -184,63 +238,101 @@ class _NotificationPageState extends State<NotificationPage> {
           }
 
           return ListView.separated(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
             itemCount: notifications.length,
-            separatorBuilder: (context, index) => const SizedBox(height: 8),
+            separatorBuilder: (_, __) => const SizedBox(height: 10),
             itemBuilder: (context, index) {
               final notification = notifications[index];
               final data = notification.data();
               final isRead = data['isRead'] == true;
               final type = data['type']?.toString();
 
-              return Card(
-                elevation: isRead ? 0 : 2,
-                color: isRead
-                    ? Theme.of(context).cardColor
-                    : Theme.of(context)
-                        .colorScheme
-                        .primaryContainer
-                        .withValues(alpha: 0.35),
-                child: ListTile(
+              return Material(
+                color: isRead ? Colors.white : const Color(0xFFFFF0F2),
+                borderRadius: BorderRadius.circular(17),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(17),
                   onTap: () => _openNotification(
                     notification.id,
                     data,
                   ),
-                  leading: CircleAvatar(
-                    child: Icon(
-                      _getNotificationIcon(type),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 15,
                     ),
-                  ),
-                  title: Text(
-                    data['title']?.toString() ?? 'Notification',
-                    style: TextStyle(
-                      fontWeight: isRead ? FontWeight.normal : FontWeight.bold,
-                    ),
-                  ),
-                  subtitle: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const SizedBox(height: 4),
-                      Text(
-                        data['message']?.toString() ?? '',
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(17),
+                      border: Border.all(
+                        color: isRead
+                            ? const Color(0xFFE8EAF0)
+                            : const Color(0xFFFFD4DC),
                       ),
-                      const SizedBox(height: 6),
-                      Text(
-                        _formatDate(data['createdAt']),
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ],
-                  ),
-                  trailing: isRead
-                      ? const Icon(
-                          Icons.done_all,
-                          color: Colors.grey,
-                        )
-                      : Icon(
-                          Icons.circle,
-                          size: 12,
-                          color: Theme.of(context).colorScheme.primary,
+                      boxShadow: [
+                        BoxShadow(
+                          color: brandNavy.withValues(alpha: 0.035),
+                          blurRadius: 9,
+                          offset: const Offset(0, 3),
                         ),
+                      ],
+                    ),
+                    child: Row(
+                      children: [
+                        CircleAvatar(
+                          radius: 23,
+                          backgroundColor: const Color(0xFFFFDDE4),
+                          child: Icon(
+                            _getNotificationIcon(type),
+                            color: brandRed,
+                            size: 23,
+                          ),
+                        ),
+                        const SizedBox(width: 13),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                data['title']?.toString() ?? 'Notification',
+                                style: TextStyle(
+                                  color: brandNavy,
+                                  fontSize: 13,
+                                  fontWeight: isRead
+                                      ? FontWeight.w600
+                                      : FontWeight.w800,
+                                ),
+                              ),
+                              const SizedBox(height: 5),
+                              Text(
+                                data['message']?.toString() ?? '',
+                                style: const TextStyle(
+                                  color: Color(0xFF737B89),
+                                  fontSize: 12,
+                                  height: 1.4,
+                                ),
+                              ),
+                              const SizedBox(height: 7),
+                              Text(
+                                _formatDate(data['createdAt']),
+                                style: const TextStyle(
+                                  color: Color(0xFF9299A5),
+                                  fontSize: 10,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Icon(
+                          isRead
+                              ? Icons.done_all_rounded
+                              : Icons.circle,
+                          size: isRead ? 17 : 11,
+                          color: isRead ? Colors.grey : brandRed,
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               );
             },

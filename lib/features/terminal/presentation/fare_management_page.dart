@@ -1,6 +1,10 @@
 
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 
 import '../../../core/theme/tricora_theme.dart';
 import '../services/fare_service.dart';
@@ -28,12 +32,15 @@ class _FareManagementPageState extends State<FareManagementPage> {
     final originController = TextEditingController(
       text: (fareData?['origin'] ?? '').toString(),
     );
+
     final destinationController = TextEditingController(
       text: (fareData?['destination'] ?? '').toString(),
     );
+
     final minimumController = TextEditingController(
       text: fareData?['minimumFare']?.toString() ?? '',
     );
+
     final maximumController = TextEditingController(
       text: fareData?['maximumFare']?.toString() ?? '',
     );
@@ -55,46 +62,110 @@ class _FareManagementPageState extends State<FareManagementPage> {
                   fontWeight: FontWeight.w800,
                 ),
               ),
-              content: SingleChildScrollView(
-                child: Form(
-                  key: formKey,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _formField(
-                        controller: originController,
-                        label: 'Origin',
-                        hint: 'e.g. Bongao Town Proper',
-                      ),
-                      const SizedBox(height: 14),
-                      _formField(
-                        controller: destinationController,
-                        label: 'Destination',
-                        hint: 'e.g. Airport',
-                      ),
-                      const SizedBox(height: 14),
-                      _formField(
-                        controller: minimumController,
-                        label: 'Minimum Fare (₱)',
-                        hint: 'e.g. 20',
-                        isNumber: true,
-                      ),
-                      const SizedBox(height: 14),
-                      _formField(
-                        controller: maximumController,
-                        label: 'Maximum Fare (₱)',
-                        hint: 'e.g. 40',
-                        isNumber: true,
-                      ),
-                      const SizedBox(height: 10),
-                      const Text(
-                        'Enter the approved fare range for this route.',
-                        style: TextStyle(
-                          color: TriCoraTheme.muted,
-                          fontSize: 12,
+              content: SizedBox(
+                width: 420,
+                child: SingleChildScrollView(
+                  child: Form(
+                    key: formKey,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            'ROUTE LOCATIONS',
+                            style: TextStyle(
+                              color: TriCoraTheme.muted,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1,
+                            ),
+                          ),
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 12),
+
+                        _LocationSearchField(
+                          controller: originController,
+                          label: 'Origin',
+                          hint: 'Search pickup location',
+                          icon: Icons.trip_origin,
+                        ),
+
+                        const SizedBox(height: 16),
+
+                        _LocationSearchField(
+                          controller: destinationController,
+                          label: 'Destination',
+                          hint: 'Search destination',
+                          icon: Icons.location_on_outlined,
+                        ),
+
+                        const SizedBox(height: 22),
+
+                        const Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            'APPROVED FARE RANGE',
+                            style: TextStyle(
+                              color: TriCoraTheme.muted,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1,
+                            ),
+                          ),
+                        ),
+
+                        const SizedBox(height: 12),
+
+                        _formField(
+                          controller: minimumController,
+                          label: 'Minimum Fare (₱)',
+                          hint: 'e.g. 20',
+                          isNumber: true,
+                        ),
+
+                        const SizedBox(height: 14),
+
+                        _formField(
+                          controller: maximumController,
+                          label: 'Maximum Fare (₱)',
+                          hint: 'e.g. 40',
+                          isNumber: true,
+                        ),
+
+                        const SizedBox(height: 12),
+
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: TriCoraTheme.navy.withAlpha(8),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(
+                                Icons.info_outline,
+                                size: 18,
+                                color: TriCoraTheme.muted,
+                              ),
+                              SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Search and select the correct locations from the suggestions. '
+                                  'Passengers will see this fare range when booking the matching route.',
+                                  style: TextStyle(
+                                    color: TriCoraTheme.muted,
+                                    fontSize: 12,
+                                    height: 1.5,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -116,11 +187,39 @@ class _FareManagementPageState extends State<FareManagementPage> {
                           final minimum = double.tryParse(
                             minimumController.text.trim(),
                           );
+
                           final maximum = double.tryParse(
                             maximumController.text.trim(),
                           );
 
                           if (minimum == null || maximum == null) {
+                            return;
+                          }
+
+                          if (maximum < minimum) {
+                            ScaffoldMessenger.of(dialogContext).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Maximum fare must be equal to or greater than minimum fare.',
+                                ),
+                              ),
+                            );
+                            return;
+                          }
+
+                          final origin = originController.text.trim();
+                          final destination =
+                              destinationController.text.trim();
+
+                          if (origin.toLowerCase() ==
+                              destination.toLowerCase()) {
+                            ScaffoldMessenger.of(dialogContext).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Origin and destination must be different.',
+                                ),
+                              ),
+                            );
                             return;
                           }
 
@@ -130,15 +229,15 @@ class _FareManagementPageState extends State<FareManagementPage> {
                             if (isEditing) {
                               await _fareService.updateFareGuide(
                                 fareId: fareId,
-                                origin: originController.text,
-                                destination: destinationController.text,
+                                origin: origin,
+                                destination: destination,
                                 minimumFare: minimum,
                                 maximumFare: maximum,
                               );
                             } else {
                               await _fareService.addFareGuide(
-                                origin: originController.text,
-                                destination: destinationController.text,
+                                origin: origin,
+                                destination: destination,
                                 minimumFare: minimum,
                                 maximumFare: maximum,
                               );
@@ -148,7 +247,9 @@ class _FareManagementPageState extends State<FareManagementPage> {
                               Navigator.pop(dialogContext, true);
                             }
                           } catch (error) {
-                            setDialogState(() => saving = false);
+                            if (dialogContext.mounted) {
+                              setDialogState(() => saving = false);
+                            }
 
                             if (dialogContext.mounted) {
                               ScaffoldMessenger.of(dialogContext)
@@ -186,6 +287,12 @@ class _FareManagementPageState extends State<FareManagementPage> {
         );
       },
     );
+
+    // showDialog completes as soon as Navigator.pop is called, while the
+    // dialog route may still be running its reverse transition. Keep the
+    // controllers alive until that transition has finished so the TextFormField
+    // widgets are not still attached to controllers that have been disposed.
+    await Future<void>.delayed(const Duration(milliseconds: 300));
 
     originController.dispose();
     destinationController.dispose();
@@ -604,6 +711,258 @@ class _FareManagementPageState extends State<FareManagementPage> {
           ),
         ],
       ),
+    );
+  }
+}
+
+// ============================================================
+// OPENSTREETMAP LOCATION SEARCH FIELD
+// No map is displayed on the terminal side.
+// ============================================================
+
+class _LocationSearchField extends StatefulWidget {
+  final TextEditingController controller;
+  final String label;
+  final String hint;
+  final IconData icon;
+
+  const _LocationSearchField({
+    required this.controller,
+    required this.label,
+    required this.hint,
+    required this.icon,
+  });
+
+  @override
+  State<_LocationSearchField> createState() =>
+      _LocationSearchFieldState();
+}
+
+class _LocationSearchFieldState extends State<_LocationSearchField> {
+  Timer? _debounce;
+
+  List<_LocationSuggestion> _suggestions = [];
+
+  bool _isSearching = false;
+  bool _hasSearchError = false;
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    super.dispose();
+  }
+
+  void _onSearchChanged(String value) {
+    _debounce?.cancel();
+
+    if (value.trim().length < 3) {
+      setState(() {
+        _suggestions = [];
+        _isSearching = false;
+        _hasSearchError = false;
+      });
+      return;
+    }
+
+    setState(() {
+      _isSearching = true;
+      _hasSearchError = false;
+    });
+
+    _debounce = Timer(
+      const Duration(milliseconds: 500),
+      () => _searchLocations(value.trim()),
+    );
+  }
+
+  Future<void> _searchLocations(String query) async {
+    try {
+      final uri = Uri.https(
+        'nominatim.openstreetmap.org',
+        '/search',
+        {
+          'q': query,
+          'format': 'jsonv2',
+          'limit': '6',
+          'addressdetails': '1',
+          'countrycodes': 'ph',
+        },
+      );
+
+      final response = await http.get(
+        uri,
+        headers: {
+          'Accept': 'application/json',
+          'Accept-Language': 'en',
+          'User-Agent': 'TriCoraPassengerApp/1.0',
+        },
+      );
+
+      if (response.statusCode != 200) {
+        throw Exception('Location search failed.');
+      }
+
+      final List<dynamic> results = jsonDecode(response.body);
+
+      final locations = results
+          .map(
+            (item) => _LocationSuggestion.fromJson(
+              item as Map<String, dynamic>,
+            ),
+          )
+          .where((location) => location.name.isNotEmpty)
+          .toList();
+
+      if (!mounted) return;
+
+      setState(() {
+        _suggestions = locations;
+        _isSearching = false;
+        _hasSearchError = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+
+      setState(() {
+        _suggestions = [];
+        _isSearching = false;
+        _hasSearchError = true;
+      });
+    }
+  }
+
+  void _selectLocation(_LocationSuggestion suggestion) {
+    widget.controller.text = suggestion.name;
+
+    setState(() {
+      _suggestions = [];
+      _isSearching = false;
+      _hasSearchError = false;
+    });
+
+    FocusScope.of(context).unfocus();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TextFormField(
+          controller: widget.controller,
+          onChanged: _onSearchChanged,
+          textInputAction: TextInputAction.search,
+          decoration: InputDecoration(
+            labelText: widget.label,
+            hintText: widget.hint,
+            prefixIcon: Icon(widget.icon),
+            suffixIcon: _isSearching
+                ? const Padding(
+                    padding: EdgeInsets.all(13),
+                    child: SizedBox(
+                      height: 18,
+                      width: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                      ),
+                    ),
+                  )
+                : widget.controller.text.isNotEmpty
+                    ? IconButton(
+                        tooltip: 'Clear location',
+                        icon: const Icon(Icons.close),
+                        onPressed: () {
+                          widget.controller.clear();
+                          setState(() {
+                            _suggestions = [];
+                            _hasSearchError = false;
+                          });
+                        },
+                      )
+                    : const Icon(Icons.search),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
+          validator: (value) {
+            if (value == null || value.trim().isEmpty) {
+              return 'Please enter a location.';
+            }
+
+            return null;
+          },
+        ),
+
+        if (_suggestions.isNotEmpty) ...[
+          const SizedBox(height: 5),
+          Container(
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: TriCoraTheme.border),
+            ),
+            child: ListView.separated(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: _suggestions.length,
+              separatorBuilder: (_, __) => const Divider(
+                height: 1,
+                indent: 48,
+              ),
+              itemBuilder: (context, index) {
+                final suggestion = _suggestions[index];
+
+                return ListTile(
+                  dense: true,
+                  leading: const Icon(
+                    Icons.location_on_outlined,
+                    color: TriCoraTheme.red,
+                  ),
+                  title: Text(
+                    suggestion.name,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  onTap: () => _selectLocation(suggestion),
+                );
+              },
+            ),
+          ),
+        ],
+
+        if (_hasSearchError) ...[
+          const SizedBox(height: 6),
+          const Text(
+            'Unable to search locations right now. Please try again.',
+            style: TextStyle(
+              color: Colors.red,
+              fontSize: 11,
+            ),
+          ),
+        ],
+
+        if (!_isSearching &&
+            _suggestions.isEmpty &&
+            widget.controller.text.trim().length >= 3 &&
+            !_hasSearchError)
+          const SizedBox(height: 4),
+      ],
+    );
+  }
+}
+
+class _LocationSuggestion {
+  final String name;
+
+  const _LocationSuggestion({
+    required this.name,
+  });
+
+  factory _LocationSuggestion.fromJson(Map<String, dynamic> json) {
+    return _LocationSuggestion(
+      name: (json['display_name'] ?? '').toString(),
     );
   }
 }

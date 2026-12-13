@@ -8,7 +8,12 @@ import 'package:latlong2/latlong.dart';
 import '../../../core/theme/tricora_theme.dart';
 
 class PassengerMapPreview extends StatefulWidget {
-  const PassengerMapPreview({super.key});
+  final bool fullScreen;
+
+  const PassengerMapPreview({
+    super.key,
+    this.fullScreen = false,
+  });
 
   @override
   State<PassengerMapPreview> createState() =>
@@ -145,13 +150,13 @@ class _PassengerMapPreviewState extends State<PassengerMapPreview> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
-                Icons.local_taxi,
-                color: Colors.green,
+                Icons.electric_rickshaw,
+                color: TriCoraTheme.red,
                 size: 35,
               ),
               Icon(
                 Icons.circle,
-                color: Colors.green,
+                color: TriCoraTheme.red,
                 size: 8,
               ),
             ],
@@ -166,15 +171,17 @@ class _PassengerMapPreviewState extends State<PassengerMapPreview> {
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 260,
+      height: widget.fullScreen ? null : 260,
       width: double.infinity,
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: const Color(0xFFE5EAF0),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: TriCoraTheme.border,
-        ),
+        borderRadius: widget.fullScreen
+            ? BorderRadius.zero
+            : BorderRadius.circular(18),
+        border: widget.fullScreen
+            ? null
+            : Border.all(color: TriCoraTheme.border),
       ),
       child: Stack(
         children: [
@@ -211,41 +218,46 @@ class _PassengerMapPreviewState extends State<PassengerMapPreview> {
                 },
               ),
 
-              // BONGAO AND PASSENGER LOCATION
-              MarkerLayer(
-                markers: [
-                  const Marker(
-                    point: bongaoCenter,
-                    width: 45,
-                    height: 45,
-                    child: Icon(
-                      Icons.location_on,
-                      color: TriCoraTheme.red,
-                      size: 40,
-                    ),
-                  ),
-
-                  if (_passengerLocation != null)
+              // PASSENGER LOCATION MARKER
+              // Only show after the user taps the Locate Me button
+              // and the device location is successfully retrieved.
+              if (_passengerLocation != null)
+                MarkerLayer(
+                  markers: [
                     Marker(
                       point: _passengerLocation!,
-                      width: 45,
-                      height: 45,
+                      width: 48,
+                      height: 48,
                       child: Container(
                         decoration: BoxDecoration(
-                          color: Colors.blue.withValues(alpha: 0.15),
+                          color: Colors.blue.withValues(alpha: 0.16),
                           shape: BoxShape.circle,
                         ),
-                        child: const Center(
-                          child: Icon(
-                            Icons.my_location,
-                            color: Colors.blue,
-                            size: 28,
+                        child: Center(
+                          child: Container(
+                            width: 17,
+                            height: 17,
+                            decoration: BoxDecoration(
+                              color: Colors.blue,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: Colors.white,
+                                width: 3,
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.25),
+                                  blurRadius: 5,
+                                  offset: const Offset(0, 2),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
                     ),
-                ],
-              ),
+                  ],
+                ),
 
               ExpandableAttributionLayer(
                 alignment: Alignment.bottomRight,
@@ -269,58 +281,63 @@ class _PassengerMapPreviewState extends State<PassengerMapPreview> {
             ],
           ),
 
+          // LOCATION LABEL: hidden on the full-screen Home map because the
+          // floating welcome banner occupies this top-left area.
+          if (!widget.fullScreen)
           // LOCATION LABEL
-          Positioned(
-            top: 12,
-            left: 12,
-            child: Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: 8,
-              ),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(10),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.10),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    _passengerLocation == null
-                        ? Icons.location_on
-                        : Icons.my_location,
-                    color: _passengerLocation == null
-                        ? TriCoraTheme.red
-                        : Colors.blue,
-                    size: 17,
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    _passengerLocation == null
-                        ? 'Bongao, Tawi-Tawi'
-                        : 'Your current location',
-                    style: const TextStyle(
-                      color: TriCoraTheme.navy,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800,
+            Positioned(
+              top: 12,
+              left: 12,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(10),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.10),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
                     ),
-                  ),
-                ],
+                  ],
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      _passengerLocation == null
+                          ? Icons.location_on
+                          : Icons.my_location,
+                      color: _passengerLocation == null
+                          ? TriCoraTheme.red
+                          : Colors.blue,
+                      size: 17,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      _passengerLocation == null
+                          ? 'Bongao, Tawi-Tawi'
+                          : 'Your current location',
+                      style: const TextStyle(
+                        color: TriCoraTheme.navy,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
+  
 
           // LOCATE-ME BUTTON
+          // Keep this below the floating welcome banner so it remains tappable.
           Positioned(
             right: 12,
-            top: 12,
+            top: 108,
             child: Material(
               color: Colors.white,
               borderRadius: BorderRadius.circular(12),

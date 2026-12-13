@@ -1,0 +1,1020 @@
+
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ADMIN ACCESS
+    function isAdmin() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.accountStatus == 'active';
+    }
+
+    // LEGACY TERMINAL ACCESS
+    function isTerminalOperator() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'terminal'
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.accountStatus == 'active';
+    }
+
+    function isAdminOrLegacyTerminal() {
+      return isAdmin() || isTerminalOperator();
+    }
+
+    // PRIVATE USER PROFILES
+    match /users/{userId} {
+
+      // PASSENGER AND DRIVER REGISTRATION
+      allow create: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly([
+          'uid',
+          'fullName',
+          'mobileNumber',
+          'email',
+          'role',
+          'createdAt',
+          'accountStatus',
+          'vehicleType',
+          'vehiclePlate',
+          'driverVerificationStatus',
+          'availabilityStatus',
+          'isAvailable',
+          'latitude',
+          'longitude'
+        ])
+        && request.resource.data.keys().hasAll([
+          'uid',
+          'fullName',
+          'mobileNumber',
+          'email',
+          'role',
+          'createdAt',
+          'accountStatus'
+        ])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.role in [
+          'passenger',
+          'driver'
+        ]
+        && request.resource.data.fullName is string
+        && request.resource.data.mobileNumber is string
+        && request.resource.data.email is string
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.accountStatus == 'active'
+        && (
+          (
+            request.resource.data.role == 'passenger'
+            && !request.resource.data.keys().hasAny([
+              'vehicleType',
+              'vehiclePlate',
+              'driverVerificationStatus',
+              'availabilityStatus',
+              'isAvailable',
+              'latitude',
+              'longitude'
+            ])
+          )
+          ||
+          (
+            request.resource.data.role == 'driver'
+            && request.resource.data.keys().hasAll([
+              'vehicleType',
+              'vehiclePlate',
+              'driverVerificationStatus',
+              'availabilityStatus',
+              'isAvailable',
+              'latitude',
+              'longitude'
+            ])
+            && request.resource.data.vehicleType is string
+            && request.resource.data.vehiclePlate is string
+            && request.resource.data.driverVerificationStatus == 'pending'
+            && request.resource.data.availabilityStatus == 'offline'
+            && request.resource.data.isAvailable == false
+            && request.resource.data.latitude == null
+            && request.resource.data.longitude == null
+          )
+        );
+
+      // PROFILE READ ACCESS
+      allow read: if request.auth != null
+        && (
+          request.auth.uid == userId
+          || isAdminOrLegacyTerminal()
+        );
+
+      // DRIVER AVAILABILITY UPDATE
+      allow update: if (
+        request.auth != null
+        && request.auth.uid == userId
+        && resource.data.uid == request.auth.uid
+        && resource.data.role == 'driver'
+        && resource.data.accountStatus == 'active'
+        && resource.data.driverVerificationStatus == 'approved'
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly([
+            'availabilityStatus',
+            'isAvailable'
+          ])
+        && request.resource.data.availabilityStatus in [
+          'available',
+          'on_trip',
+          'offline'
+        ]
+        && request.resource.data.isAvailable ==
+          (request.resource.data.availabilityStatus == 'available')
+      )
+
+      ||
+
+      // DRIVER PROFILE EDITING
+      (
+        request.auth != null
+        && request.auth.uid == userId
+        && resource.data.uid == request.auth.uid
+        && resource.data.role == 'driver'
+        && resource.data.accountStatus == 'active'
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly([
+            'fullName',
+            'mobileNumber',
+            'driverBio',
+            'yearsOfExperience',
+            'serviceArea',
+            'profileUpdatedAt'
+          ])
+        && request.resource.data.fullName is string
+        && request.resource.data.fullName.size() >= 2
+        && request.resource.data.fullName.size() <= 100
+        && request.resource.data.mobileNumber is string
+        && request.resource.data.mobileNumber.size() >= 7
+        && request.resource.data.mobileNumber.size() <= 20
+        && request.resource.data.driverBio is string
+        && request.resource.data.driverBio.size() <= 500
+        && request.resource.data.yearsOfExperience is int
+        && request.resource.data.yearsOfExperience >= 0
+        && request.resource.data.yearsOfExperience <= 60
+        && request.resource.data.serviceArea is string
+        && request.resource.data.serviceArea.size() <= 100
+        && request.resource.data.profileUpdatedAt == request.time
+      )
+
+      ||
+
+      // DRIVER AVATAR UPDATE
+      (
+        request.auth != null
+        && request.auth.uid == userId
+        && resource.data.uid == request.auth.uid
+        && resource.data.role == 'driver'
+        && resource.data.accountStatus == 'active'
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly([
+            'avatarStoragePath',
+            'profileUpdatedAt'
+          ])
+        && request.resource.data.avatarStoragePath is string
+        && request.resource.data.avatarStoragePath.size() <= 300
+        && request.resource.data.avatarStoragePath.split('/').size() == 2
+        && request.resource.data.avatarStoragePath.split('/')[0] == userId
+        && request.resource.data.profileUpdatedAt == request.time
+      )
+
+      ||
+
+      // ADMIN APPROVAL OR REJECTION
+      (
+        isAdminOrLegacyTerminal()
+        && resource.data.role == 'driver'
+        && resource.data.driverVerificationStatus == 'pending'
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly([
+            'driverVerificationStatus',
+            'verificationReviewedAt',
+            'verificationReviewedBy'
+          ])
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasAll([
+            'driverVerificationStatus',
+            'verificationReviewedAt',
+            'verificationReviewedBy'
+          ])
+        && request.resource.data.driverVerificationStatus in [
+          'approved',
+          'rejected'
+        ]
+        && request.resource.data.verificationReviewedAt == request.time
+        && request.resource.data.verificationReviewedBy == request.auth.uid
+      )
+
+      ||
+
+      // ADMIN ACCOUNT ACTIVATION OR DEACTIVATION
+      (
+        isAdminOrLegacyTerminal()
+        && resource.data.role in [
+          'passenger',
+          'driver'
+        ]
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['accountStatus'])
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasAll(['accountStatus'])
+        && request.resource.data.accountStatus in [
+          'active',
+          'disabled'
+        ]
+      );
+
+      allow delete: if false;
+    }
+
+    // PUBLIC DRIVER PROFILES
+    match /driver_public_profiles/{driverId} {
+
+      // AUTHENTICATED USERS CAN VIEW PUBLIC DRIVER PROFILES
+      allow read: if request.auth != null;
+
+      // ONLY THE MATCHING APPROVED DRIVER CAN CREATE OR UPDATE
+      allow create, update: if request.auth != null
+        && request.auth.uid == driverId
+        && existsAfter(
+          /databases/$(database)/documents/users/$(driverId)
+        )
+        && getAfter(
+          /databases/$(database)/documents/users/$(driverId)
+        ).data.role == 'driver'
+        && getAfter(
+          /databases/$(database)/documents/users/$(driverId)
+        ).data.accountStatus == 'active'
+        && getAfter(
+          /databases/$(database)/documents/users/$(driverId)
+        ).data.driverVerificationStatus == 'approved'
+
+        // ALLOWED PUBLIC PROFILE FIELDS
+        && request.resource.data.keys().hasOnly([
+          'uid',
+          'fullName',
+          'vehicleType',
+          'vehiclePlate',
+          'verificationStatus',
+          'availabilityStatus',
+          'driverBio',
+          'yearsOfExperience',
+          'serviceArea',
+          'latitude',
+          'longitude',
+          'avatarStoragePath',
+          'updatedAt'
+        ])
+
+        // REQUIRED PUBLIC PROFILE FIELDS
+        && request.resource.data.keys().hasAll([
+          'uid',
+          'fullName',
+          'vehicleType',
+          'vehiclePlate',
+          'verificationStatus',
+          'availabilityStatus',
+          'updatedAt'
+        ])
+
+        && request.resource.data.uid == driverId
+
+        && request.resource.data.fullName ==
+          getAfter(
+            /databases/$(database)/documents/users/$(driverId)
+          ).data.fullName
+
+        && request.resource.data.vehicleType ==
+          getAfter(
+            /databases/$(database)/documents/users/$(driverId)
+          ).data.vehicleType
+
+        && request.resource.data.vehiclePlate ==
+          getAfter(
+            /databases/$(database)/documents/users/$(driverId)
+          ).data.vehiclePlate
+
+        && request.resource.data.verificationStatus == 'approved'
+
+        && request.resource.data.availabilityStatus ==
+          getAfter(
+            /databases/$(database)/documents/users/$(driverId)
+          ).data.availabilityStatus
+
+        // PUBLIC DRIVER INTRODUCTION
+        && (
+          !request.resource.data.keys().hasAny(['driverBio'])
+          || request.resource.data.driverBio ==
+            getAfter(
+              /databases/$(database)/documents/users/$(driverId)
+            ).data.get('driverBio', '')
+        )
+
+        // PUBLIC DRIVER EXPERIENCE
+        && (
+          !request.resource.data.keys().hasAny(['yearsOfExperience'])
+          || request.resource.data.yearsOfExperience ==
+            getAfter(
+              /databases/$(database)/documents/users/$(driverId)
+            ).data.get('yearsOfExperience', 0)
+        )
+
+        // PUBLIC DRIVER SERVICE AREA
+        && (
+          !request.resource.data.keys().hasAny(['serviceArea'])
+          || request.resource.data.serviceArea ==
+            getAfter(
+              /databases/$(database)/documents/users/$(driverId)
+            ).data.get('serviceArea', '')
+        )
+
+        // PUBLIC DRIVER AVATAR MUST MATCH THE PRIVATE DRIVER PROFILE
+        && (
+          !request.resource.data.keys().hasAny(['avatarStoragePath'])
+          ||
+          (
+            request.resource.data.avatarStoragePath is string
+            && request.resource.data.avatarStoragePath.size() <= 300
+            && request.resource.data.avatarStoragePath.split('/').size() == 2
+            && request.resource.data.avatarStoragePath.split('/')[0] == driverId
+            && request.resource.data.avatarStoragePath ==
+              getAfter(
+                /databases/$(database)/documents/users/$(driverId)
+              ).data.avatarStoragePath
+          )
+        )
+
+        && request.resource.data.updatedAt == request.time
+
+        // GPS COORDINATES MUST BE SUPPLIED TOGETHER WHEN PRESENT
+        && (
+          !request.resource.data.keys().hasAny([
+            'latitude',
+            'longitude'
+          ])
+          ||
+          (
+            request.resource.data.keys().hasAll([
+              'latitude',
+              'longitude'
+            ])
+            && request.resource.data.latitude is number
+            && request.resource.data.longitude is number
+            && request.resource.data.latitude >= -90
+            && request.resource.data.latitude <= 90
+            && request.resource.data.longitude >= -180
+            && request.resource.data.longitude <= 180
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // RIDE REQUESTS
+    match /rides/{rideId} {
+
+      // READ ACCESS
+      allow read: if request.auth != null
+        && (
+          resource.data.passengerId == request.auth.uid
+          || resource.data.driverId == request.auth.uid
+          || isAdminOrLegacyTerminal()
+        );
+
+      // CREATE RIDE REQUEST
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly([
+          'rideId',
+          'passengerId',
+          'passengerName',
+          'passengerMobile',
+          'driverId',
+          'driverName',
+          'vehicleType',
+          'vehiclePlate',
+          'pickupLocation',
+          'destination',
+          'pickupCoordinates',
+          'destinationCoordinates',
+          'driverLocation',
+          'lastLocationUpdatedAt',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && request.resource.data.keys().hasAll([
+          'rideId',
+          'passengerId',
+          'passengerName',
+          'passengerMobile',
+          'driverId',
+          'driverName',
+          'vehicleType',
+          'vehiclePlate',
+          'pickupLocation',
+          'destination',
+          'pickupCoordinates',
+          'destinationCoordinates',
+          'driverLocation',
+          'lastLocationUpdatedAt',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && request.resource.data.rideId == rideId
+        && request.resource.data.passengerId == request.auth.uid
+        && request.resource.data.passengerName is string
+        && request.resource.data.passengerMobile is string
+        && request.resource.data.driverId is string
+        && request.resource.data.pickupLocation is string
+        && request.resource.data.destination is string
+        && request.resource.data.pickupLocation.size() >= 3
+        && request.resource.data.destination.size() >= 3
+        && request.resource.data.pickupLocation !=
+          request.resource.data.destination
+
+        // NEW RIDE STARTS WITHOUT A DRIVER GPS LOCATION
+        && request.resource.data.driverLocation == null
+        && request.resource.data.lastLocationUpdatedAt == null
+
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+
+        // PASSENGER MUST BE ACTIVE
+        && get(
+          /databases/$(database)/documents/users/$(request.auth.uid)
+        ).data.role == 'passenger'
+        && get(
+          /databases/$(database)/documents/users/$(request.auth.uid)
+        ).data.accountStatus == 'active'
+        && request.resource.data.passengerName ==
+          get(
+            /databases/$(database)/documents/users/$(request.auth.uid)
+          ).data.fullName
+        && request.resource.data.passengerMobile ==
+          get(
+            /databases/$(database)/documents/users/$(request.auth.uid)
+          ).data.mobileNumber
+
+        // DRIVER MUST BE APPROVED, ACTIVE AND AVAILABLE
+        && get(
+          /databases/$(database)/documents/users/$(request.resource.data.driverId)
+        ).data.role == 'driver'
+        && get(
+          /databases/$(database)/documents/users/$(request.resource.data.driverId)
+        ).data.accountStatus == 'active'
+        && get(
+          /databases/$(database)/documents/users/$(request.resource.data.driverId)
+        ).data.driverVerificationStatus == 'approved'
+        && get(
+          /databases/$(database)/documents/users/$(request.resource.data.driverId)
+        ).data.availabilityStatus == 'available'
+        && request.resource.data.driverName ==
+          get(
+            /databases/$(database)/documents/users/$(request.resource.data.driverId)
+          ).data.fullName
+        && request.resource.data.vehicleType ==
+          get(
+            /databases/$(database)/documents/users/$(request.resource.data.driverId)
+          ).data.vehicleType
+        && request.resource.data.vehiclePlate ==
+          get(
+            /databases/$(database)/documents/users/$(request.resource.data.driverId)
+          ).data.vehiclePlate
+
+        // PUBLIC DRIVER PROFILE MUST ALSO BE AVAILABLE
+        && get(
+          /databases/$(database)/documents/driver_public_profiles/$(request.resource.data.driverId)
+        ).data.verificationStatus == 'approved'
+        && get(
+          /databases/$(database)/documents/driver_public_profiles/$(request.resource.data.driverId)
+        ).data.availabilityStatus == 'available';
+
+      // UPDATE RIDE STATUS
+      allow update: if request.auth != null
+        && (
+          (
+            // DRIVER ACCEPTS A REQUEST
+            resource.data.driverId == request.auth.uid
+            && resource.data.status == 'pending'
+            && request.resource.data.status == 'accepted'
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly([
+                'status',
+                'acceptedAt',
+                'updatedAt'
+              ])
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasAll([
+                'status',
+                'acceptedAt',
+                'updatedAt'
+              ])
+            && request.resource.data.acceptedAt == request.time
+            && request.resource.data.updatedAt == request.time
+            && get(
+              /databases/$(database)/documents/users/$(request.auth.uid)
+            ).data.role == 'driver'
+            && get(
+              /databases/$(database)/documents/users/$(request.auth.uid)
+            ).data.driverVerificationStatus == 'approved'
+            && get(
+              /databases/$(database)/documents/users/$(request.auth.uid)
+            ).data.accountStatus == 'active'
+          )
+          ||
+          (
+            // DRIVER DECLINES A REQUEST
+            resource.data.driverId == request.auth.uid
+            && resource.data.status == 'pending'
+            && request.resource.data.status == 'declined'
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly([
+                'status',
+                'declinedAt',
+                'updatedAt'
+              ])
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasAll([
+                'status',
+                'declinedAt',
+                'updatedAt'
+              ])
+            && request.resource.data.declinedAt == request.time
+            && request.resource.data.updatedAt == request.time
+          )
+          ||
+          (
+            // PASSENGER CANCELS A PENDING REQUEST
+            resource.data.passengerId == request.auth.uid
+            && resource.data.status == 'pending'
+            && request.resource.data.status == 'cancelled'
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly([
+                'status',
+                'cancelledAt',
+                'updatedAt'
+              ])
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasAll([
+                'status',
+                'cancelledAt',
+                'updatedAt'
+              ])
+            && request.resource.data.cancelledAt == request.time
+            && request.resource.data.updatedAt == request.time
+          )
+          ||
+          (
+            // DRIVER COMPLETES AN ACCEPTED RIDE AND RECORDS FARE
+            resource.data.driverId == request.auth.uid
+            && resource.data.status == 'accepted'
+            && request.resource.data.status == 'completed'
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly([
+                'status',
+                'completedAt',
+                'updatedAt',
+                'fareAmount',
+                'fareCurrency',
+                'fareRecordedAt'
+              ])
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasAll([
+                'status',
+                'completedAt',
+                'updatedAt',
+                'fareAmount',
+                'fareCurrency',
+                'fareRecordedAt'
+              ])
+            && request.resource.data.completedAt == request.time
+            && request.resource.data.updatedAt == request.time
+            && request.resource.data.fareAmount is number
+            && request.resource.data.fareAmount > 0
+            && request.resource.data.fareAmount <= 100000
+            && request.resource.data.fareCurrency == 'PHP'
+            && request.resource.data.fareRecordedAt == request.time
+
+            // DRIVER MUST BE ACTIVE, APPROVED AND ON TRIP
+            && get(
+              /databases/$(database)/documents/users/$(request.auth.uid)
+            ).data.role == 'driver'
+            && get(
+              /databases/$(database)/documents/users/$(request.auth.uid)
+            ).data.accountStatus == 'active'
+            && get(
+              /databases/$(database)/documents/users/$(request.auth.uid)
+            ).data.driverVerificationStatus == 'approved'
+            && get(
+              /databases/$(database)/documents/users/$(request.auth.uid)
+            ).data.availabilityStatus == 'on_trip'
+
+            // PRIVATE DRIVER PROFILE MUST BECOME AVAILABLE
+            && getAfter(
+              /databases/$(database)/documents/users/$(request.auth.uid)
+            ).data.availabilityStatus == 'available'
+            && getAfter(
+              /databases/$(database)/documents/users/$(request.auth.uid)
+            ).data.isAvailable == true
+
+            // PUBLIC DRIVER PROFILE MUST ALSO BECOME AVAILABLE
+            && getAfter(
+              /databases/$(database)/documents/driver_public_profiles/$(request.auth.uid)
+            ).data.availabilityStatus == 'available'
+            && getAfter(
+              /databases/$(database)/documents/driver_public_profiles/$(request.auth.uid)
+            ).data.verificationStatus == 'approved'
+          )
+          ||
+          (
+            // ASSIGNED DRIVER UPDATES LIVE GPS LOCATION DURING AN ACCEPTED RIDE
+            resource.data.driverId == request.auth.uid
+            && resource.data.status == 'accepted'
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly([
+                'driverLocation',
+                'lastLocationUpdatedAt'
+              ])
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasAll([
+                'driverLocation',
+                'lastLocationUpdatedAt'
+              ])
+            && request.resource.data.driverLocation != null
+            && request.resource.data.lastLocationUpdatedAt == request.time
+            && get(
+              /databases/$(database)/documents/users/$(request.auth.uid)
+            ).data.role == 'driver'
+            && get(
+              /databases/$(database)/documents/users/$(request.auth.uid)
+            ).data.accountStatus == 'active'
+            && get(
+              /databases/$(database)/documents/users/$(request.auth.uid)
+            ).data.driverVerificationStatus == 'approved'
+          )
+        );
+
+      // RIDE CHAT MESSAGES
+      // Only the passenger and assigned driver can access this ride's chat.
+      // Messages can be sent while the ride is accepted.
+      // Completed ride conversations remain readable as history.
+      match /messages/{messageId} {
+        function rideData() {
+          return get(
+            /databases/$(database)/documents/rides/$(rideId)
+          ).data;
+        }
+
+        function isRideParticipant() {
+          return request.auth != null
+            && (
+              rideData().passengerId == request.auth.uid
+              || rideData().driverId == request.auth.uid
+            );
+        }
+
+        allow read: if isRideParticipant()
+          && rideData().status in ['accepted', 'completed'];
+
+        allow create: if isRideParticipant()
+          && rideData().status == 'accepted'
+          && request.resource.data.keys().hasAll([
+            'senderId',
+            'senderRole',
+            'text',
+            'createdAt'
+          ])
+          && request.resource.data.keys().hasOnly([
+            'senderId',
+            'senderRole',
+            'text',
+            'createdAt'
+          ])
+          && request.resource.data.senderId == request.auth.uid
+          && request.resource.data.senderRole ==
+            (
+              rideData().passengerId == request.auth.uid
+                ? 'passenger'
+                : 'driver'
+            )
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0
+          && request.resource.data.text.size() <= 1000
+          && request.resource.data.createdAt == request.time;
+
+        // Sent messages cannot be edited or deleted by clients.
+        allow update, delete: if false;
+      }
+
+      allow delete: if false;
+    }
+
+    // FARE GUIDE MANAGEMENT
+    match /fare_guides/{fareId} {
+
+      // ADMIN CAN READ ALL; USERS CAN READ ACTIVE FARES
+      allow read: if request.auth != null
+        && (
+          isAdminOrLegacyTerminal()
+          || resource.data.isActive == true
+        );
+
+      // CREATE FARE GUIDE
+      allow create: if isAdminOrLegacyTerminal()
+        && request.resource.data.keys().hasOnly([
+          'origin',
+          'destination',
+          'minimumFare',
+          'maximumFare',
+          'isActive',
+          'createdAt',
+          'updatedAt'
+        ])
+        && request.resource.data.keys().hasAll([
+          'origin',
+          'destination',
+          'minimumFare',
+          'maximumFare',
+          'isActive',
+          'createdAt',
+          'updatedAt'
+        ])
+        && request.resource.data.origin is string
+        && request.resource.data.destination is string
+        && request.resource.data.origin.size() > 0
+        && request.resource.data.destination.size() > 0
+        && request.resource.data.minimumFare is number
+        && request.resource.data.maximumFare is number
+        && request.resource.data.minimumFare > 0
+        && request.resource.data.maximumFare >=
+          request.resource.data.minimumFare
+        && request.resource.data.isActive == true
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+
+      // UPDATE FARE GUIDE
+      allow update: if isAdminOrLegacyTerminal()
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly([
+            'origin',
+            'destination',
+            'minimumFare',
+            'maximumFare',
+            'isActive',
+            'updatedAt'
+          ])
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.origin is string
+        && request.resource.data.destination is string
+        && request.resource.data.origin.size() > 0
+        && request.resource.data.destination.size() > 0
+        && request.resource.data.minimumFare is number
+        && request.resource.data.maximumFare is number
+        && request.resource.data.minimumFare > 0
+        && request.resource.data.maximumFare >=
+          request.resource.data.minimumFare
+        && request.resource.data.isActive is bool;
+
+      allow delete: if isAdminOrLegacyTerminal();
+    }
+
+    // PASSENGER FARE COMPLAINTS
+    match /fare_complaints/{complaintId} {
+
+      // PASSENGER CAN READ OWN; ADMIN CAN READ ALL
+      allow read: if request.auth != null
+        && (
+          resource.data.passengerId == request.auth.uid
+          || isAdminOrLegacyTerminal()
+        );
+
+      // PASSENGER CAN REPORT A COMPLETED RIDE
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly([
+          'complaintId',
+          'rideId',
+          'passengerId',
+          'passengerName',
+          'driverId',
+          'driverName',
+          'pickupLocation',
+          'destination',
+          'actualFare',
+          'category',
+          'description',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && request.resource.data.keys().hasAll([
+          'complaintId',
+          'rideId',
+          'passengerId',
+          'passengerName',
+          'driverId',
+          'driverName',
+          'pickupLocation',
+          'destination',
+          'actualFare',
+          'category',
+          'description',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && request.resource.data.complaintId == complaintId
+        && request.resource.data.passengerId == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.actualFare is number
+        && request.resource.data.actualFare >= 0
+        && request.resource.data.category in [
+          'Overcharged',
+          'Fare Above Suggested Range',
+          'Unexpected Additional Charge',
+          'Other'
+        ]
+        && request.resource.data.description is string
+        && request.resource.data.description.size() >= 5
+        && request.resource.data.description.size() <= 1000
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+
+        // PASSENGER MUST BE ACTIVE
+        && get(
+          /databases/$(database)/documents/users/$(request.auth.uid)
+        ).data.role == 'passenger'
+        && get(
+          /databases/$(database)/documents/users/$(request.auth.uid)
+        ).data.accountStatus == 'active'
+
+        // RIDE MUST EXIST AND BE COMPLETED
+        && exists(
+          /databases/$(database)/documents/rides/$(request.resource.data.rideId)
+        )
+        && get(
+          /databases/$(database)/documents/rides/$(request.resource.data.rideId)
+        ).data.passengerId == request.auth.uid
+        && get(
+          /databases/$(database)/documents/rides/$(request.resource.data.rideId)
+        ).data.status == 'completed'
+
+        // COMPLAINT DETAILS MUST MATCH ORIGINAL RIDE
+        && request.resource.data.passengerName ==
+          get(
+            /databases/$(database)/documents/rides/$(request.resource.data.rideId)
+          ).data.passengerName
+        && request.resource.data.driverId ==
+          get(
+            /databases/$(database)/documents/rides/$(request.resource.data.rideId)
+          ).data.driverId
+        && request.resource.data.driverName ==
+          get(
+            /databases/$(database)/documents/rides/$(request.resource.data.rideId)
+          ).data.driverName
+        && request.resource.data.pickupLocation ==
+          get(
+            /databases/$(database)/documents/rides/$(request.resource.data.rideId)
+          ).data.pickupLocation
+        && request.resource.data.destination ==
+          get(
+            /databases/$(database)/documents/rides/$(request.resource.data.rideId)
+          ).data.destination;
+
+      // ADMIN REVIEWS COMPLAINT
+      allow update: if isAdminOrLegacyTerminal()
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly([
+            'status',
+            'adminReviewedAt',
+            'adminReviewedBy',
+            'adminNote'
+          ])
+        && request.resource.data.keys().hasAll([
+          'status',
+          'adminReviewedAt',
+          'adminReviewedBy'
+        ])
+        && request.resource.data.status in [
+          'reviewed',
+          'resolved'
+        ]
+        && request.resource.data.adminReviewedAt == request.time
+        && request.resource.data.adminReviewedBy == request.auth.uid
+        && (
+          !request.resource.data.keys().hasAny(['adminNote'])
+          || (
+            request.resource.data.adminNote is string
+            && request.resource.data.adminNote.size() <= 1000
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // NOTIFICATIONS
+    match /notifications/{notificationId} {
+
+      // USERS CAN ONLY READ THEIR OWN NOTIFICATIONS
+      allow read: if request.auth != null
+        && resource.data.recipientId == request.auth.uid;
+
+      // CREATE RIDE NOTIFICATIONS
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasAll([
+          'recipientId',
+          'recipientRole',
+          'senderId',
+          'title',
+          'message',
+          'type',
+          'rideId',
+          'isRead',
+          'createdAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'recipientId',
+          'recipientRole',
+          'senderId',
+          'title',
+          'message',
+          'type',
+          'rideId',
+          'isRead',
+          'createdAt'
+        ])
+        && request.resource.data.senderId == request.auth.uid
+        && request.resource.data.recipientId is string
+        && request.resource.data.recipientRole in [
+          'passenger',
+          'driver'
+        ]
+        && request.resource.data.title is string
+        && request.resource.data.message is string
+        && request.resource.data.rideId is string
+        && (
+          // EXISTING RIDE NOTIFICATION TYPES
+          request.resource.data.type in [
+            'new_ride_request',
+            'ride_accepted',
+            'ride_declined',
+            'ride_completed',
+            'ride_cancelled'
+          ]
+          ||
+          // CHAT NOTIFICATIONS: ONLY THE OTHER PARTICIPANT IN THIS ACCEPTED RIDE
+          (
+            request.resource.data.type == 'chat_message'
+            && exists(
+              /databases/$(database)/documents/rides/$(request.resource.data.rideId)
+            )
+            && get(
+              /databases/$(database)/documents/rides/$(request.resource.data.rideId)
+            ).data.status == 'accepted'
+            && (
+              (
+                get(
+                  /databases/$(database)/documents/rides/$(request.resource.data.rideId)
+                ).data.passengerId == request.auth.uid
+                && request.resource.data.recipientId == get(
+                  /databases/$(database)/documents/rides/$(request.resource.data.rideId)
+                ).data.driverId
+                && request.resource.data.recipientRole == 'driver'
+              )
+              ||
+              (
+                get(
+                  /databases/$(database)/documents/rides/$(request.resource.data.rideId)
+                ).data.driverId == request.auth.uid
+                && request.resource.data.recipientId == get(
+                  /databases/$(database)/documents/rides/$(request.resource.data.rideId)
+                ).data.passengerId
+                && request.resource.data.recipientRole == 'passenger'
+              )
+            )
+          )
+        )
+        && request.resource.data.isRead == false
+        && request.resource.data.createdAt == request.time
+        && exists(
+          /databases/$(database)/documents/users/$(request.resource.data.recipientId)
+        );
+
+      // RECIPIENTS CAN MARK THEIR OWN NOTIFICATIONS AS READ
+      allow update: if request.auth != null
+        && resource.data.recipientId == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['isRead'])
+        && request.resource.data.isRead == true;
+
+      allow delete: if false;
+    }
+  }
+}

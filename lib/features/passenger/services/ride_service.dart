@@ -1,5 +1,6 @@
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 class RideService {
@@ -40,12 +41,16 @@ class RideService {
     };
   }
 
-  // CREATE A RIDE REQUEST
-  Future<String> createRideRequest({
-    required String driverId,
-    required String pickupLocation,
-    required String destination,
-  }) async {
+  // CREATE A RIDE REQUEST.
+  // Coordinates are optional until the passenger map picker
+  // is connected.
+Future<String> createRideRequest({
+  required String driverId,
+  required String pickupLocation,
+  required String destination,
+  required GeoPoint pickupCoordinates,
+  required GeoPoint destinationCoordinates,
+}) async {
     final passengerId = _uid;
 
     if (driverId.isEmpty ||
@@ -73,12 +78,27 @@ class RideService {
     final notificationRef =
         _firestore.collection('notifications').doc();
 
-    return _firestore.runTransaction((transaction) async {
+    debugPrint('[RIDE DEBUG] Booking started.');
+    debugPrint('[RIDE DEBUG] Passenger UID: $passengerId');
+    debugPrint('[RIDE DEBUG] Selected driver ID: $driverId');
+
+    try {
+      return await _firestore.runTransaction((transaction) async {
+      debugPrint('[RIDE DEBUG] Transaction callback started.');
+
+      debugPrint('[RIDE DEBUG] Reading passenger profile...');
       final passengerSnapshot =
           await transaction.get(passengerRef);
+      debugPrint(
+        '[RIDE DEBUG] Passenger profile read. Exists: ${passengerSnapshot.exists}',
+      );
 
+      debugPrint('[RIDE DEBUG] Reading public driver profile...');
       final publicDriverSnapshot =
           await transaction.get(publicDriverRef);
+      debugPrint(
+        '[RIDE DEBUG] Public driver profile read. Exists: ${publicDriverSnapshot.exists}',
+      );
 
       if (!passengerSnapshot.exists) {
         throw Exception('Passenger profile not found.');
@@ -122,6 +142,25 @@ class RideService {
         );
       }
 
+      debugPrint('[RIDE DEBUG] Both profile reads succeeded.');
+      debugPrint('[RIDE DEBUG] Preparing ride document: ${rideRef.id}');
+      debugPrint(
+        '[RIDE DEBUG] Passenger name: ${passenger['fullName'] ?? 'Passenger'}',
+      );
+      debugPrint(
+        '[RIDE DEBUG] Passenger mobile present: ${(passenger['mobileNumber'] ?? '').toString().isNotEmpty}',
+      );
+      debugPrint('[RIDE DEBUG] Driver name: $driverName');
+      debugPrint('[RIDE DEBUG] Vehicle type: $vehicleType');
+      debugPrint('[RIDE DEBUG] Vehicle plate: $vehiclePlate');
+      debugPrint('[RIDE DEBUG] Pickup and destination are present.');
+      debugPrint(
+        '[RIDE DEBUG] Pickup coordinates: ${pickupCoordinates.latitude}, ${pickupCoordinates.longitude}',
+      );
+      debugPrint(
+        '[RIDE DEBUG] Destination coordinates: ${destinationCoordinates.latitude}, ${destinationCoordinates.longitude}',
+      );
+
       transaction.set(rideRef, {
         'rideId': rideRef.id,
         'passengerId': passengerId,
@@ -133,12 +172,20 @@ class RideService {
         'vehiclePlate': vehiclePlate,
         'pickupLocation': pickupLocation.trim(),
         'destination': destination.trim(),
+
+        // MAP COORDINATES
+        'pickupCoordinates': pickupCoordinates,
+        'destinationCoordinates': destinationCoordinates,
+        'driverLocation': null,
+        'lastLocationUpdatedAt': null,
+
         'status': 'pending',
         'createdAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
       });
 
-      // Notify the driver about the new ride request.
+    
+      // NOTIFY THE SELECTED DRIVER ABOUT THE NEW RIDE REQUEST.
       transaction.set(
         notificationRef,
         _notificationData(
@@ -146,17 +193,29 @@ class RideService {
           recipientRole: 'driver',
           title: 'New Ride Request',
           message:
-              '${passenger['fullName'] ?? 'A passenger'} requested a ride from ${pickupLocation.trim()} to ${destination.trim()}.',
+              '${passenger['fullName'] ?? 'A passenger'} sent you a ride request.',
           type: 'new_ride_request',
           rideId: rideRef.id,
         ),
       );
 
+
+      debugPrint(
+        '[RIDE DEBUG] Ride write added to transaction. Waiting for transaction commit.',
+      );
       return rideRef.id;
-    });
+      });
+    } catch (error, stackTrace) {
+      debugPrint('========== RIDE SERVICE TRANSACTION ERROR ==========');
+      debugPrint('[RIDE DEBUG] Error type: ${error.runtimeType}');
+      debugPrint('[RIDE DEBUG] Error: $error');
+      debugPrint('[RIDE DEBUG] Stack trace: $stackTrace');
+      debugPrint('====================================================');
+      Error.throwWithStackTrace(error, stackTrace);
+    }
   }
 
-  // GET AVAILABLE DRIVERS FOR BOOKING
+  // GET AVAILABLE DRIVERS FOR BOOKING.
   Stream<QuerySnapshot<Map<String, dynamic>>>
       getAvailableDrivers() {
     return _firestore
@@ -166,7 +225,7 @@ class RideService {
         .snapshots();
   }
 
-  // GET INCOMING REQUESTS FOR THE SIGNED-IN DRIVER
+  // GET INCOMING REQUESTS FOR THE SIGNED-IN DRIVER.
   Stream<QuerySnapshot<Map<String, dynamic>>>
       getDriverRequests() {
     return _firestore
@@ -177,7 +236,7 @@ class RideService {
         .snapshots();
   }
 
-  // GET RIDE HISTORY AND CURRENT REQUESTS FOR PASSENGER
+  // GET RIDE HISTORY AND CURRENT REQUESTS FOR PASSENGER.
   Stream<QuerySnapshot<Map<String, dynamic>>>
       getPassengerRides() {
     return _firestore
@@ -187,7 +246,7 @@ class RideService {
         .snapshots();
   }
 
-  // ACCEPT A RIDE REQUEST
+  // ACCEPT A RIDE REQUEST.
   Future<void> acceptRideRequest(String rideId) async {
     final driverId = _uid;
 
@@ -267,6 +326,46 @@ class RideService {
     });
   }
 
+  // UPDATE DRIVER'S LIVE GPS LOCATION.
+  Future<void> updateDriverLocation({
+    required String rideId,
+    required double latitude,
+    required double longitude,
+  }) async {
+    final driverId = _uid;
+
+    if (latitude < -90 ||
+        latitude > 90 ||
+        longitude < -180 ||
+        longitude > 180) {
+      throw Exception('Invalid GPS coordinates.');
+    }
+
+    final rideRef =
+        _firestore.collection('rides').doc(rideId);
+
+    await _firestore.runTransaction((transaction) async {
+      final rideSnapshot = await transaction.get(rideRef);
+
+      if (!rideSnapshot.exists) {
+        throw Exception('Ride not found.');
+      }
+
+      final ride = rideSnapshot.data()!;
+
+      if (ride['driverId'] != driverId ||
+          ride['status'] != 'accepted') {
+        throw Exception('You do not have an active ride.');
+      }
+
+      transaction.update(rideRef, {
+        'driverLocation': GeoPoint(latitude, longitude),
+        'lastLocationUpdatedAt':
+            FieldValue.serverTimestamp(),
+      });
+    });
+  }
+
   // COMPLETE AN ACCEPTED RIDE AND RECORD THE ACTUAL FARE.
   Future<void> completeRide(
     String rideId, {
@@ -274,7 +373,6 @@ class RideService {
   }) async {
     final driverId = _uid;
 
-    // Validate the actual agreed fare.
     if (!fareAmount.isFinite ||
         fareAmount <= 0 ||
         fareAmount > 100000) {
@@ -364,7 +462,7 @@ class RideService {
     });
   }
 
-  // DECLINE A RIDE REQUEST
+  // DECLINE A RIDE REQUEST.
   Future<void> declineRideRequest(String rideId) async {
     final driverId = _uid;
 
@@ -412,7 +510,7 @@ class RideService {
     });
   }
 
-  // CANCEL A PENDING PASSENGER REQUEST
+  // CANCEL A PENDING PASSENGER REQUEST.
   Future<void> cancelRideRequest(String rideId) async {
     final passengerId = _uid;
 
@@ -459,4 +557,28 @@ class RideService {
       );
     });
   }
+
+  // DELETE A RIDE RECORD OWNED BY THE SIGNED-IN PASSENGER.
+  // The ownership check is performed immediately before deletion.
+  Future<void> deletePassengerRide(String rideId) async {
+    final passengerId = _uid;
+    final rideRef = _firestore.collection('rides').doc(rideId);
+
+    await _firestore.runTransaction((transaction) async {
+      final rideSnapshot = await transaction.get(rideRef);
+
+      if (!rideSnapshot.exists) {
+        throw Exception('Ride record not found.');
+      }
+
+      final ride = rideSnapshot.data()!;
+
+      if (ride['passengerId'] != passengerId) {
+        throw Exception('You can only delete your own ride records.');
+      }
+
+      transaction.delete(rideRef);
+    });
+  }
+
 }

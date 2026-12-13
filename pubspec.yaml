@@ -26,6 +26,7 @@ dependencies:
   image_picker: ^1.2.4
   firebase_storage: ^14.1.0
   supabase_flutter: ^2.18.4
+  http: ^1.7.0
 
 dev_dependencies:
   flutter_test:
